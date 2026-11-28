@@ -32,6 +32,15 @@ const UserRestrictions = new mongoose.Schema({
         default: "",
         trim: true
     },
+    smtpOverride: {
+        enabled: { type: Boolean, default: false },
+        host: { type: String, default: "", trim: true },
+        port: { type: Number, default: 465 },
+        secure: { type: Boolean, default: true },
+        user: { type: String, default: "", trim: true },
+        pass: { type: String, default: "" },
+        fromName: { type: String, default: "", trim: true },
+    },
     automationSkip: {
         fileNames: { type: [String], default: [] },
         countries: { type: [String], default: [] },

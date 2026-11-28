@@ -3220,7 +3220,8 @@ exports.updateUsersRestrictions = catchAsyncErrors(async (req, res) => {
     autoAssignNewLeads,
     crmLogin2FaEnabled,
     crmLogin2FaEmail,
-    crmLogin2FaCode
+    crmLogin2FaCode,
+    smtpOverride
   } = req.body;
 
   // Find the single settings doc or create if not exists
@@ -3250,6 +3251,20 @@ exports.updateUsersRestrictions = catchAsyncErrors(async (req, res) => {
 
   if (typeof crmLogin2FaCode === "string") {
     settings.crmLogin2FaCode = crmLogin2FaCode.trim();
+  }
+
+  if (smtpOverride && typeof smtpOverride === "object") {
+    const existing = settings.smtpOverride || {};
+    const nextPort = Number(smtpOverride.port);
+    settings.smtpOverride = {
+      enabled: typeof smtpOverride.enabled === "boolean" ? smtpOverride.enabled : Boolean(existing.enabled),
+      host: typeof smtpOverride.host === "string" ? smtpOverride.host.trim() : (existing.host || ""),
+      port: Number.isFinite(nextPort) && nextPort > 0 ? Math.floor(nextPort) : (existing.port || 465),
+      secure: typeof smtpOverride.secure === "boolean" ? smtpOverride.secure : (existing.secure !== false),
+      user: typeof smtpOverride.user === "string" ? smtpOverride.user.trim() : (existing.user || ""),
+      pass: typeof smtpOverride.pass === "string" && smtpOverride.pass !== "" ? smtpOverride.pass : (existing.pass || ""),
+      fromName: typeof smtpOverride.fromName === "string" ? smtpOverride.fromName.trim() : (existing.fromName || ""),
+    };
   }
 
 

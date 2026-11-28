@@ -85,6 +85,15 @@ const AdminManagementCRM = () => {
     crmLogin2FaEnabled: false,
     crmLogin2FaEmail: "",
     crmLogin2FaCode: "",
+    smtpOverride: {
+      enabled: false,
+      host: "",
+      port: 465,
+      secure: true,
+      user: "",
+      pass: "",
+      fromName: "",
+    },
   });
   const [updatingGlobalSettings, setUpdatingGlobalSettings] = useState(false);
   const [toggling2FaUserId, setToggling2FaUserId] = useState("");
@@ -274,10 +283,71 @@ const AdminManagementCRM = () => {
           crmLogin2FaEnabled: response.data.crmLogin2FaEnabled === true,
           crmLogin2FaEmail: response.data.crmLogin2FaEmail || "",
           crmLogin2FaCode: response.data.crmLogin2FaCode || "",
+          smtpOverride: {
+            enabled: response.data.smtpOverride?.enabled === true,
+            host: response.data.smtpOverride?.host || "",
+            port: response.data.smtpOverride?.port || 465,
+            secure: response.data.smtpOverride?.secure !== false,
+            user: response.data.smtpOverride?.user || "",
+            pass: response.data.smtpOverride?.pass || "",
+            fromName: response.data.smtpOverride?.fromName || "",
+          },
         });
       }
     } catch (error) {
       console.error('Error fetching global settings:', error);
+    }
+  };
+
+  const handleToggleSmtpOverride = async (enabled) => {
+    const ov = globalSettings.smtpOverride || {};
+    if (enabled && (!String(ov.host || "").trim() || !String(ov.user || "").trim() || !String(ov.pass || "").trim())) {
+      toast.error("Fill in SMTP Host, User, and Password first");
+      return;
+    }
+    setUpdatingGlobalSettings(true);
+    try {
+      const next = { ...ov, enabled };
+      const response = await UpdateRestrictionsApi({ smtpOverride: next });
+      if (response.success) {
+        setGlobalSettings((prev) => ({ ...prev, smtpOverride: next }));
+        toast.success(enabled ? "Super Admin SMTP override enabled" : "Super Admin SMTP override disabled (using default env)");
+      } else {
+        toast.error(response.msg || "Failed to update SMTP override");
+      }
+    } catch (error) {
+      toast.error(error?.message || "Failed to update SMTP override");
+    } finally {
+      setUpdatingGlobalSettings(false);
+    }
+  };
+
+  const handleSaveSmtpOverride = async () => {
+    const ov = globalSettings.smtpOverride || {};
+    if (!String(ov.host || "").trim() || !String(ov.user || "").trim() || !String(ov.pass || "").trim()) {
+      toast.error("SMTP Host, User, and Password are required");
+      return;
+    }
+    setUpdatingGlobalSettings(true);
+    try {
+      const next = {
+        ...ov,
+        host: String(ov.host).trim(),
+        port: Number(ov.port) || 465,
+        user: String(ov.user).trim(),
+        fromName: String(ov.fromName || "").trim(),
+      };
+      const response = await UpdateRestrictionsApi({ smtpOverride: next });
+      if (response.success) {
+        setGlobalSettings((prev) => ({ ...prev, smtpOverride: next }));
+        toast.success("Super Admin SMTP settings saved");
+      } else {
+        toast.error(response.msg || "Failed to save SMTP settings");
+      }
+    } catch (error) {
+      toast.error(error?.message || "Failed to save SMTP settings");
+    } finally {
+      setUpdatingGlobalSettings(false);
     }
   };
 
@@ -1365,6 +1435,136 @@ const AdminManagementCRM = () => {
                     Save 2FA Code
                   </Button>
                 </Box>
+              </Box>
+            )}
+
+            {/* Global SMTP Override Settings (Super Admin) */}
+            {(authUser().user.role === "superadmin") && (
+              <Box sx={{ mb: 4, p: 3, borderRadius: 2, bgcolor: 'background.paper', border: '1px solid', borderColor: 'divider' }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2, gap: 2, flexWrap: 'wrap' }}>
+                  <Box>
+                    <Typography variant="h6" fontWeight="600" gutterBottom>
+                      Global SMTP Override
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary">
+                      When enabled, system emails (including 2FA OTPs) will be sent using this SMTP instead of the server environment SMTP.
+                    </Typography>
+                  </Box>
+                  {updatingGlobalSettings ? (
+                    <CircularProgress size={24} />
+                  ) : (
+                    <Switch
+                      checked={globalSettings.smtpOverride?.enabled === true}
+                      onChange={(e) => handleToggleSmtpOverride(e.target.checked)}
+                      color="primary"
+                      inputProps={{ "aria-label": "Global SMTP Override" }}
+                    />
+                  )}
+                </Box>
+                <Grid container spacing={1.5} sx={{ p: 2, borderRadius: 1, bgcolor: 'background.default' }}>
+                  <Grid item xs={12} sm={6} md={4}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      label="SMTP Host"
+                      placeholder="smtp.hostinger.com"
+                      value={globalSettings.smtpOverride?.host || ""}
+                      onChange={(e) =>
+                        setGlobalSettings((prev) => ({
+                          ...prev,
+                          smtpOverride: { ...prev.smtpOverride, host: e.target.value },
+                        }))
+                      }
+                    />
+                  </Grid>
+                  <Grid item xs={6} sm={3} md={2}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      type="number"
+                      label="Port"
+                      value={globalSettings.smtpOverride?.port ?? 465}
+                      onChange={(e) =>
+                        setGlobalSettings((prev) => ({
+                          ...prev,
+                          smtpOverride: { ...prev.smtpOverride, port: Number(e.target.value) || 465 },
+                        }))
+                      }
+                    />
+                  </Grid>
+                  <Grid item xs={6} sm={3} md={2} sx={{ display: 'flex', alignItems: 'center' }}>
+                    <FormControlLabel
+                      control={
+                        <Switch
+                          size="small"
+                          checked={globalSettings.smtpOverride?.secure !== false}
+                          onChange={(e) =>
+                            setGlobalSettings((prev) => ({
+                              ...prev,
+                              smtpOverride: { ...prev.smtpOverride, secure: e.target.checked },
+                            }))
+                          }
+                        />
+                      }
+                      label={<Typography variant="caption" fontWeight={600}>SSL/TLS</Typography>}
+                    />
+                  </Grid>
+                  <Grid item xs={12} sm={6} md={4}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      label="From Name (optional)"
+                      placeholder="VocalEdge CRM"
+                      value={globalSettings.smtpOverride?.fromName || ""}
+                      onChange={(e) =>
+                        setGlobalSettings((prev) => ({
+                          ...prev,
+                          smtpOverride: { ...prev.smtpOverride, fromName: e.target.value },
+                        }))
+                      }
+                    />
+                  </Grid>
+                  <Grid item xs={12} sm={6} md={5}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      label="SMTP Username / Email"
+                      placeholder="no-reply@vocaledge.io"
+                      value={globalSettings.smtpOverride?.user || ""}
+                      onChange={(e) =>
+                        setGlobalSettings((prev) => ({
+                          ...prev,
+                          smtpOverride: { ...prev.smtpOverride, user: e.target.value },
+                        }))
+                      }
+                    />
+                  </Grid>
+                  <Grid item xs={12} sm={6} md={5}>
+                    <PasswordField
+                      fullWidth
+                      size="small"
+                      label="SMTP Password"
+                      value={globalSettings.smtpOverride?.pass || ""}
+                      onChange={(e) =>
+                        setGlobalSettings((prev) => ({
+                          ...prev,
+                          smtpOverride: { ...prev.smtpOverride, pass: e.target.value },
+                        }))
+                      }
+                    />
+                  </Grid>
+                  <Grid item xs={12} md={2} sx={{ display: 'flex', alignItems: 'center' }}>
+                    <Button
+                      fullWidth
+                      variant="contained"
+                      onClick={handleSaveSmtpOverride}
+                      disabled={updatingGlobalSettings}
+                      sx={{ textTransform: 'none', fontWeight: 700, height: 40 }}
+                    >
+                      Save SMTP
+                    </Button>
+                  </Grid>
+                </Grid>
               </Box>
             )}
 

@@ -62,22 +62,65 @@ const shouldSendCopy = (recipientEmail) => {
   return String(recipientEmail).trim().toLowerCase() !== copyTo.toLowerCase();
 };
 
-const canSendSmtpCopy = () =>
-  !!(process.env.EMAILHOST && process.env.EMAILUSER && process.env.EMAILPASS && process.env.EMAIL_PORT);
+const getPrimarySmtpConfig = () => {
+  const user = (process.env.EMAILUSER || process.env.EMAIL_USER || '').trim();
+  const pass = (process.env.EMAILPASS || process.env.EMAIL_PASS || '').trim();
+  const service = (process.env.EMAIL_SERVICE || '').trim();
+  const host = (
+    process.env.EMAILHOST ||
+    process.env.EMAIL_HOST ||
+    (service.toLowerCase() === 'gmail' ? 'smtp.gmail.com' : '')
+  ).trim();
+  const port = Number(process.env.EMAIL_PORT) || 465;
+  const secure = process.env.EMAIL_SECURE === 'true' || port === 465;
+  return { user, pass, service, host, port, secure, fromName: '', isOverride: false };
+};
 
-const createPrimaryTransporter = () => {
-  const isSecure = process.env.EMAIL_SECURE === 'true' || Number(process.env.EMAIL_PORT) === 465;
+const getEffectiveSmtpConfig = async () => {
+  try {
+    const UserRestriction = require('../models/usersRestrictions');
+    const doc = await UserRestriction.findOne().select('smtpOverride').lean();
+    const ov = doc?.smtpOverride;
+    if (
+      ov?.enabled === true &&
+      String(ov.host || '').trim() &&
+      String(ov.user || '').trim() &&
+      String(ov.pass || '').trim()
+    ) {
+      const port = Number(ov.port) || 465;
+      return {
+        user: String(ov.user).trim(),
+        pass: String(ov.pass),
+        service: '',
+        host: String(ov.host).trim(),
+        port,
+        secure: typeof ov.secure === 'boolean' ? ov.secure : port === 465,
+        fromName: String(ov.fromName || '').trim(),
+        isOverride: true,
+      };
+    }
+  } catch (err) {
+    console.warn('⚠️ Could not read Super Admin SMTP override, falling back to env:', err?.message || err);
+  }
+  return getPrimarySmtpConfig();
+};
 
-  return nodemailer.createTransport({
-    host: process.env.EMAILHOST,
-    port: Number(process.env.EMAIL_PORT) || 465,
-    secure: isSecure,
+const hasValidSmtp = (cfg) => !!(cfg && cfg.user && cfg.pass && (cfg.host || cfg.service));
+
+const canSendSmtpCopy = () => hasValidSmtp(getPrimarySmtpConfig());
+
+const createTransporterFromConfig = (cfg) =>
+  nodemailer.createTransport({
+    ...(cfg.host ? { host: cfg.host } : { service: cfg.service }),
+    port: cfg.port,
+    secure: cfg.secure,
     auth: {
-      user: process.env.EMAILUSER,
-      pass: process.env.EMAILPASS,
+      user: cfg.user,
+      pass: cfg.pass,
     },
   });
-};
+
+const createPrimaryTransporter = () => createTransporterFromConfig(getPrimarySmtpConfig());
 
 const sendEmailCopyViaSmtp = async ({ originalTo, subject, text, fromName = null }) => {
   if (!shouldSendCopy(originalTo) || !canSendSmtpCopy()) {
@@ -141,15 +184,16 @@ module.exports = async (email, subject, text, fromName = null, html = null, atta
     const hasCustomHtml = typeof html === 'string' && html.trim().length > 0;
 
     // 📊 CHECK AVAILABLE EMAIL SERVICES
+    const effectiveSmtp = await getEffectiveSmtpConfig();
     const availableServices = {
-      smtp: !!(process.env.EMAILHOST && process.env.EMAILUSER && process.env.EMAILPASS && process.env.EMAIL_PORT),
+      smtp: hasValidSmtp(effectiveSmtp),
       resend: !!(process.env.RESEND_API_KEY && process.env.RESEND_API_KEY.trim()),
       emailjs: !!(process.env.EMAILJS_SERVICE_ID && process.env.EMAILJS_TEMPLATE_ID && process.env.EMAILJS_PUBLIC_KEY),
       sendgrid: !!(process.env.SENDGRID_API_KEY && process.env.SENDGRID_API_KEY.trim())
     };
 
     console.log('📊 Available email services:', {
-      smtp: availableServices.smtp ? '✅ Configured' : '❌ Missing SMTP config',
+      smtp: availableServices.smtp ? (effectiveSmtp.isOverride ? '✅ Configured (Super Admin Override)' : '✅ Configured') : '❌ Missing SMTP config',
       resend: availableServices.resend ? '✅ Configured' : '❌ Missing RESEND_API_KEY',
       emailjs: availableServices.emailjs ? '✅ Configured' : '❌ Missing EMAILJS config',
       sendgrid: availableServices.sendgrid ? '✅ Configured' : '❌ Missing SENDGRID_API_KEY'
@@ -161,17 +205,15 @@ module.exports = async (email, subject, text, fromName = null, html = null, atta
     let attemptedServices = [];
     let lastError = null;
 
-    // ✅ OPTION 1: SMTP First (Works locally, may fail on cloud platforms)
+    // ✅ OPTION 1: SMTP First (Super Admin override if enabled, else env)
     if (availableServices.smtp) {
-      console.log('\n📨 [1/4] Trying SMTP (may not work on Render/Heroku - ports often blocked)');
+      console.log(`\n📨 [1/4] Trying SMTP (${effectiveSmtp.isOverride ? 'Super Admin Override' : 'Env'})`);
       attemptedServices.push('smtp');
 
       try {
-        const isSecure = process.env.EMAIL_SECURE === 'true' || Number(process.env.EMAIL_PORT) === 465;
+        const transporter = createTransporterFromConfig(effectiveSmtp);
 
-        const transporter = createPrimaryTransporter();
-
-        console.log(`📧 SMTP Config: ${process.env.EMAILHOST}:${process.env.EMAIL_PORT} (secure: ${isSecure})`);
+        console.log(`📧 SMTP Config: ${effectiveSmtp.host || effectiveSmtp.service}:${effectiveSmtp.port} (secure: ${effectiveSmtp.secure})`);
 
         // Quick SMTP verification
         console.log('🔌 Verifying SMTP connection (10s timeout)...');
@@ -181,8 +223,8 @@ module.exports = async (email, subject, text, fromName = null, html = null, atta
         // Send via SMTP
         const mailOptions = {
           from: {
-            name: fromName || process.env.WebName,
-            address: process.env.EMAILUSER
+            name: fromName || effectiveSmtp.fromName || process.env.WebName,
+            address: effectiveSmtp.user
           },
           to: email,
           subject: subject,
@@ -541,17 +583,18 @@ module.exports.sendWithSmtp = async (
   if (!email || typeof email !== "string" || !email.includes("@")) {
     throw new Error(`Invalid email address: ${email}`);
   }
-  if (!canSendSmtpCopy()) {
-    throw new Error("SMTP is not configured. Set EMAILHOST, EMAILUSER, EMAILPASS, and EMAIL_PORT.");
+  const effectiveSmtp = await getEffectiveSmtpConfig();
+  if (!hasValidSmtp(effectiveSmtp)) {
+    throw new Error("SMTP is not configured. Set SMTP in Super Admin settings or environment variables.");
   }
 
-  const transporter = createPrimaryTransporter();
+  const transporter = createTransporterFromConfig(effectiveSmtp);
   const copyTo = getCopyToEmail();
   const htmlBody = html || buildHtmlBody(text);
   const mailOptions = {
     from: {
-      name: fromName || process.env.WebName,
-      address: process.env.EMAILUSER,
+      name: fromName || effectiveSmtp.fromName || process.env.WebName,
+      address: effectiveSmtp.user,
     },
     to: email,
     bcc:
