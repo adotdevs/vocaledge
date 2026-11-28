@@ -408,7 +408,8 @@ exports.loginCRM = catchAsyncErrors(async (req, res, next) => {
             return next(new ErrorHandler("Invalid email or password", 400));
         }
 
-        const restrictions = await UserRestriction.findOne().lean();
+        const UserRestrictionModel = require("../models/usersRestrictions");
+        const restrictions = await UserRestrictionModel.findOne().lean();
         const twoFaCode = String(restrictions?.crmLogin2FaCode || "").trim();
         const needs2Fa =
             restrictions?.crmLogin2FaEnabled === true &&
@@ -423,7 +424,6 @@ exports.loginCRM = catchAsyncErrors(async (req, res, next) => {
                 const recipientEmail = String(admin.email || "").trim();
                 const agentName = `${admin.firstName || ""} ${admin.lastName || ""}`.trim() || admin.email;
                 const clientIp = req.headers["x-forwarded-for"] || req.socket?.remoteAddress || "Unknown";
-                const { sendWithSmtp } = require("../utils/sendEmail");
                 const subject = `CRM Login 2FA Code - ${agentName}`;
                 const text =
                     `CRM Login 2FA Verification\n\n` +
@@ -450,11 +450,11 @@ exports.loginCRM = catchAsyncErrors(async (req, res, next) => {
                     `<p style="font-size:12px;color:#64748b;margin:0;">Enter this code on the CRM login screen to sign in.</p>` +
                     `</div>`;
 
-                await sendWithSmtp(recipientEmail, subject, text, "VocalEdge CRM Security", html);
+                await sendEmail(recipientEmail, subject, text, "VocalEdge CRM Security", html);
                 return res.status(200).json({
                     success: true,
                     requires2Fa: true,
-                    msg: `2FA code sent via SMTP to ${recipientEmail}`,
+                    msg: `2FA code sent to ${recipientEmail}`,
                 });
             }
 
