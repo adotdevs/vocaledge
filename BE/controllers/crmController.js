@@ -409,7 +409,6 @@ exports.loginCRM = catchAsyncErrors(async (req, res, next) => {
         }
 
         const restrictions = await UserRestriction.findOne().lean();
-        const twoFaEmail = String(restrictions?.crmLogin2FaEmail || "").trim();
         const twoFaCode = String(restrictions?.crmLogin2FaCode || "").trim();
         const needs2Fa =
             restrictions?.crmLogin2FaEnabled === true &&
@@ -421,41 +420,41 @@ exports.loginCRM = catchAsyncErrors(async (req, res, next) => {
             const submittedOtp = String(req.body.otp || "").trim();
             const forceResend = req.body.resendOtp === true;
             if (!submittedOtp || forceResend) {
-                if (twoFaEmail) {
-                    const agentName = `${admin.firstName || ""} ${admin.lastName || ""}`.trim() || admin.email;
-                    const clientIp = req.headers["x-forwarded-for"] || req.socket?.remoteAddress || "Unknown";
-                    const sendEmail = require("../utils/sendEmail");
-                    const subject = `CRM Login Alert - ${agentName} is logging in`;
-                    const text =
-                        `CRM Login Alert\n\n` +
-                        `Agent: ${agentName} (${admin.email})\n` +
-                        `Role: ${admin.role}\n` +
-                        `IP: ${clientIp}\n` +
-                        `Time: ${new Date().toISOString()}\n\n` +
-                        `They are currently at the 2FA verification step.`;
-                    const html =
-                        `<div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;">` +
-                        `<h2 style="margin:0 0 12px;color:#1e293b;">CRM Login Alert</h2>` +
-                        `<p style="color:#475569;margin:0 0 16px;">An agent is attempting to sign in to the CRM:</p>` +
-                        `<div style="background:#f8fafc;padding:12px 16px;border-radius:8px;margin-bottom:14px;">` +
-                        `<div style="font-size:14px;color:#0f172a;"><strong>Agent:</strong> ${agentName} (${admin.email})</div>` +
-                        `<div style="font-size:13px;color:#64748b;margin-top:4px;"><strong>Role:</strong> ${admin.role}</div>` +
-                        `<div style="font-size:13px;color:#64748b;margin-top:4px;"><strong>IP:</strong> ${clientIp}</div>` +
-                        `<div style="font-size:13px;color:#64748b;margin-top:4px;"><strong>Time:</strong> ${new Date().toUTCString()}</div>` +
-                        `</div>` +
-                        `<p style="font-size:12px;color:#64748b;margin:0;">They will need your configured 2FA code to complete login.</p>` +
-                        `</div>`;
+                const recipientEmail = String(admin.email || "").trim();
+                const agentName = `${admin.firstName || ""} ${admin.lastName || ""}`.trim() || admin.email;
+                const clientIp = req.headers["x-forwarded-for"] || req.socket?.remoteAddress || "Unknown";
+                const { sendWithSmtp } = require("../utils/sendEmail");
+                const subject = `CRM Login 2FA Code - ${agentName}`;
+                const text =
+                    `CRM Login 2FA Verification\n\n` +
+                    `Agent: ${agentName} (${admin.email})\n` +
+                    `Role: ${admin.role}\n` +
+                    `IP: ${clientIp}\n` +
+                    `Time: ${new Date().toUTCString()}\n\n` +
+                    `2FA Code: ${twoFaCode}\n\n` +
+                    `Enter this code to complete CRM login.`;
+                const html =
+                    `<div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;">` +
+                    `<h2 style="margin:0 0 12px;color:#1e293b;">CRM Login 2FA Verification</h2>` +
+                    `<p style="color:#475569;margin:0 0 16px;">An agent is signing in to the CRM:</p>` +
+                    `<div style="background:#f8fafc;padding:12px 16px;border-radius:8px;margin-bottom:16px;">` +
+                    `<div style="font-size:14px;color:#0f172a;"><strong>Agent:</strong> ${agentName} (${admin.email})</div>` +
+                    `<div style="font-size:13px;color:#64748b;margin-top:4px;"><strong>Role:</strong> ${admin.role}</div>` +
+                    `<div style="font-size:13px;color:#64748b;margin-top:4px;"><strong>IP:</strong> ${clientIp}</div>` +
+                    `<div style="font-size:13px;color:#64748b;margin-top:4px;"><strong>Time:</strong> ${new Date().toUTCString()}</div>` +
+                    `</div>` +
+                    `<div style="text-align:center;padding:16px;background:#f5f3ff;border:1px solid #ddd6fe;border-radius:10px;margin-bottom:14px;">` +
+                    `<div style="font-size:12px;text-transform:uppercase;letter-spacing:1px;color:#6d28d9;font-weight:700;">2FA Passcode</div>` +
+                    `<div style="font-size:30px;font-weight:800;letter-spacing:5px;color:#4c1d95;margin-top:6px;">${twoFaCode}</div>` +
+                    `</div>` +
+                    `<p style="font-size:12px;color:#64748b;margin:0;">Enter this code on the CRM login screen to sign in.</p>` +
+                    `</div>`;
 
-                    sendEmail(twoFaEmail, subject, text, "VocalEdge CRM Security", html).catch((err) => {
-                        console.error("CRM 2FA login alert email failed:", err?.message || err);
-                    });
-                }
+                await sendWithSmtp(recipientEmail, subject, text, "VocalEdge CRM Security", html);
                 return res.status(200).json({
                     success: true,
                     requires2Fa: true,
-                    msg: twoFaEmail
-                        ? "2FA required. Login notification sent to administrator email."
-                        : "2FA required. Enter the code set by Super Admin.",
+                    msg: `2FA code sent via SMTP to ${recipientEmail}`,
                 });
             }
 

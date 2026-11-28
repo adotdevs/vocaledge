@@ -224,7 +224,7 @@ const LoginPage = () => {
                     ) : (
                         <>
                             <Typography variant="body2" color="text.secondary" mb={2}>
-                                Enter the 2FA code set by Super Admin for{" "}
+                                Enter the 2FA code sent to{" "}
                                 <strong>{formik.values.email}</strong>.
                             </Typography>
                             <TextField

@@ -307,34 +307,27 @@ const AdminManagementCRM = () => {
   };
 
   const handleSaveCrm2FaEmail = async () => {
-    const email = String(globalSettings.crmLogin2FaEmail || "").trim();
     const code = String(globalSettings.crmLogin2FaCode || "").trim();
     if (!code) {
       toast.error("Please enter a 2FA code / OTP");
       return;
     }
-    if (email && !email.includes("@")) {
-      toast.error("Please enter a valid notification email address");
-      return;
-    }
     setUpdatingGlobalSettings(true);
     try {
       const response = await UpdateRestrictionsApi({
-        crmLogin2FaEmail: email,
         crmLogin2FaCode: code,
       });
       if (response.success) {
         setGlobalSettings((prev) => ({
           ...prev,
-          crmLogin2FaEmail: email,
           crmLogin2FaCode: code,
         }));
-        toast.success("2FA code & notification email saved");
+        toast.success("2FA code saved");
       } else {
-        toast.error(response.msg || "Failed to save 2FA settings");
+        toast.error(response.msg || "Failed to save 2FA code");
       }
     } catch (error) {
-      toast.error(error?.message || "Failed to save 2FA settings");
+      toast.error(error?.message || "Failed to save 2FA code");
     } finally {
       setUpdatingGlobalSettings(false);
     }
@@ -1337,10 +1330,10 @@ const AdminManagementCRM = () => {
                 <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2, gap: 2, flexWrap: 'wrap' }}>
                   <Box>
                     <Typography variant="h6" fontWeight="600" gutterBottom>
-                      CRM Login 2FA (Super Admin Code + Email Alert)
+                      CRM Login 2FA
                     </Typography>
                     <Typography variant="body2" color="text.secondary">
-                      Set a 2FA code that all CRM agents must enter to log in, and an email to receive login alerts. You can change the code anytime or turn off 2FA for any agent below.
+                      Set a 2FA code that will be emailed via SMTP to each agent when they log in. You can change the code anytime or turn off 2FA for any agent below.
                     </Typography>
                   </Box>
                   {updatingGlobalSettings ? (
@@ -1361,15 +1354,6 @@ const AdminManagementCRM = () => {
                     placeholder="e.g. 482910"
                     value={globalSettings.crmLogin2FaCode}
                     onChange={(e) => setGlobalSettings((prev) => ({ ...prev, crmLogin2FaCode: e.target.value }))}
-                    sx={{ minWidth: { xs: '100%', sm: 200 } }}
-                  />
-                  <TextField
-                    size="small"
-                    type="email"
-                    label="Login Alert Email"
-                    placeholder="security@vocaledge.io"
-                    value={globalSettings.crmLogin2FaEmail}
-                    onChange={(e) => setGlobalSettings((prev) => ({ ...prev, crmLogin2FaEmail: e.target.value }))}
                     sx={{ minWidth: { xs: '100%', sm: 260 }, flex: 1 }}
                   />
                   <Button
@@ -1378,7 +1362,7 @@ const AdminManagementCRM = () => {
                     disabled={updatingGlobalSettings}
                     sx={{ textTransform: 'none', fontWeight: 700 }}
                   >
-                    Save 2FA Settings
+                    Save 2FA Code
                   </Button>
                 </Box>
               </Box>
