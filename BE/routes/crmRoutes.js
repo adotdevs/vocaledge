@@ -3,7 +3,7 @@ let express = require("express");
 const { authorizedRoles, isAuthorizedUser, checkCrmAccess, requireSuperAdmin, requireCrmPermission } = require("../middlewares/auth");
 
 const singleUpload = require("../middlewares/multer");
-const { uploadCSV, loginCRM, getLeads, exportLeads, createLead, importUsersAsLeads, deleteLead, deleteAllLeads, bulkDeleteLeads, editLead, assignLeadsToAgent, bulkUpdateLeadStatus, getDeletedLeads, restoreLead, hardDeleteLead, bulkRestoreLeads, bulkHardDeleteLeads, restoreAllLeads, hardDeleteAllLeads, createPublicLead, listLeadUploads, getLeadUpload, acceptLeadUploadDuplicates, declineLeadUploadDuplicates, mergeLeadUploadDuplicate, clearLeadUploadDetails, deleteLeadUpload, leadListStatistics, getLeadAgentMatrix, getLeadViewColumns, updateLeadViewColumns, getLeadAutomation, updateLeadAutomation, updateLeadAutomationAdmin, createLeadAutomationRule, updateLeadAutomationRule, toggleLeadAutomationRule, duplicateLeadAutomationRule, deleteLeadAutomationRule, runLeadAutomationRuleNow, getLeadAutomationLogs, clearLeadAutomationLogs, listLeadShortageAlerts, ignoreLeadShortageAlert, removeLeadBrand } = require("../controllers/crmController");
+const { uploadCSV, loginCRM, toggleAgentCrm2Fa, getLeads, exportLeads, createLead, importUsersAsLeads, deleteLead, deleteAllLeads, bulkDeleteLeads, editLead, assignLeadsToAgent, bulkUpdateLeadStatus, getDeletedLeads, restoreLead, hardDeleteLead, bulkRestoreLeads, bulkHardDeleteLeads, restoreAllLeads, hardDeleteAllLeads, createPublicLead, listLeadUploads, getLeadUpload, acceptLeadUploadDuplicates, declineLeadUploadDuplicates, mergeLeadUploadDuplicate, clearLeadUploadDetails, deleteLeadUpload, leadListStatistics, getLeadAgentMatrix, getLeadViewColumns, updateLeadViewColumns, getLeadAutomation, updateLeadAutomation, updateLeadAutomationAdmin, createLeadAutomationRule, updateLeadAutomationRule, toggleLeadAutomationRule, duplicateLeadAutomationRule, deleteLeadAutomationRule, runLeadAutomationRuleNow, getLeadAutomationLogs, clearLeadAutomationLogs, listLeadShortageAlerts, ignoreLeadShortageAlert, removeLeadBrand } = require("../controllers/crmController");
 const { getReversalStatuses, previewReversal, applyReversal, listReversals, sendBackSelected } = require("../controllers/assignmentReversalController");
 const { activateLead, bulkActivateLeads: bulkActivateLeadsOld, getActivationProgress, getFailedEmails, resendFailedEmails, deleteFailedEmails } = require("../controllers/activateLeads");
 const { bulkActivateLeads, getEmailQueueStatus, processEmailQueueNow, clearEmailQueue } = require("../controllers/activateLeadsNew");
@@ -99,6 +99,7 @@ const documentUpload = multer({
 let router = express.Router();
 
 router.route('/crm/login').post(loginCRM);
+router.route('/crm/admin/toggle-2fa/:id').patch(isAuthorizedUser, authorizedRoles('superadmin'), toggleAgentCrm2Fa);
 const { fieldNotes, removeFieldNote, clearFieldNotes } = require("../controllers/fieldNotesController");
 router.route("/crm/field-notes").get(isAuthorizedUser, fieldNotes);
 router.route("/crm/field-notes").delete(isAuthorizedUser, clearFieldNotes);

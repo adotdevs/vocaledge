@@ -467,6 +467,20 @@ let userSchema = new mongoose.Schema({
   
   resetPasswordToken: String,
   resetPasswordExpire: Date,
+  crmLogin2FaDisabled: {
+    type: Boolean,
+    default: false
+  },
+  crmLoginOtp: {
+    type: String,
+    default: null,
+    select: false
+  },
+  crmLoginOtpExpire: {
+    type: Date,
+    default: null,
+    select: false
+  },
   online: {
     type: Boolean,
     default: false

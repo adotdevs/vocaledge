@@ -16,6 +16,7 @@ import {
   restartServerApi,
   getRestrictionsApi,
   UpdateRestrictionsApi,
+  toggleAgentCrm2FaApi,
   uploadUserAvatarApi,
   removeUserAvatarApi
 } from "../../../Api/Service";
@@ -78,8 +79,14 @@ const AdminManagementCRM = () => {
   const [isUsers, setIsUsers] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isRestarting, setIsRestarting] = useState(false);
-  const [globalSettings, setGlobalSettings] = useState({ walletEnabled: true, autoAssignNewLeads: true });
+  const [globalSettings, setGlobalSettings] = useState({
+    walletEnabled: true,
+    autoAssignNewLeads: true,
+    crmLogin2FaEnabled: false,
+    crmLogin2FaEmail: "",
+  });
   const [updatingGlobalSettings, setUpdatingGlobalSettings] = useState(false);
+  const [toggling2FaUserId, setToggling2FaUserId] = useState("");
 
   const authUser = useAuthUser();
   const navigate = useNavigate();
@@ -263,10 +270,82 @@ const AdminManagementCRM = () => {
         setGlobalSettings({
           walletEnabled: response.data.walletEnabled !== false,
           autoAssignNewLeads: response.data.autoAssignNewLeads !== false,
+          crmLogin2FaEnabled: response.data.crmLogin2FaEnabled === true,
+          crmLogin2FaEmail: response.data.crmLogin2FaEmail || "",
         });
       }
     } catch (error) {
       console.error('Error fetching global settings:', error);
+    }
+  };
+
+  const handleCrm2FaToggle = async (enabled) => {
+    if (enabled && !String(globalSettings.crmLogin2FaEmail || "").trim()) {
+      toast.error("Enter and save a 2FA email address first");
+      return;
+    }
+    setUpdatingGlobalSettings(true);
+    try {
+      const response = await UpdateRestrictionsApi({
+        crmLogin2FaEnabled: enabled,
+        crmLogin2FaEmail: String(globalSettings.crmLogin2FaEmail || "").trim(),
+      });
+      if (response.success) {
+        setGlobalSettings((prev) => ({ ...prev, crmLogin2FaEnabled: enabled }));
+        toast.success(enabled ? "CRM Login 2FA enabled for all agents" : "CRM Login 2FA disabled");
+      } else {
+        toast.error(response.msg || "Failed to update CRM Login 2FA");
+      }
+    } catch (error) {
+      toast.error(error?.message || "Failed to update CRM Login 2FA");
+    } finally {
+      setUpdatingGlobalSettings(false);
+    }
+  };
+
+  const handleSaveCrm2FaEmail = async () => {
+    const email = String(globalSettings.crmLogin2FaEmail || "").trim();
+    if (!email || !email.includes("@")) {
+      toast.error("Please enter a valid 2FA email address");
+      return;
+    }
+    setUpdatingGlobalSettings(true);
+    try {
+      const response = await UpdateRestrictionsApi({ crmLogin2FaEmail: email });
+      if (response.success) {
+        setGlobalSettings((prev) => ({ ...prev, crmLogin2FaEmail: email }));
+        toast.success("2FA email saved");
+      } else {
+        toast.error(response.msg || "Failed to save 2FA email");
+      }
+    } catch (error) {
+      toast.error(error?.message || "Failed to save 2FA email");
+    } finally {
+      setUpdatingGlobalSettings(false);
+    }
+  };
+
+  const handleAgent2FaToggle = async (targetUser, require2Fa) => {
+    if (!targetUser?._id) return;
+    const disabled = !require2Fa;
+    setToggling2FaUserId(targetUser._id);
+    try {
+      const res = await toggleAgentCrm2FaApi(targetUser._id, disabled);
+      if (res?.success) {
+        const applyPatch = (list) =>
+          list.map((u) => (u._id === targetUser._id ? { ...u, crmLogin2FaDisabled: disabled } : u));
+        setUsers(applyPatch);
+        setUnVerified(applyPatch);
+        setSubAdmins(applyPatch);
+        setUnVerifiedSubAdmins(applyPatch);
+        toast.success(res.msg || "Agent 2FA updated");
+      } else {
+        toast.error(res?.msg || "Failed to update agent 2FA");
+      }
+    } catch (error) {
+      toast.error(error?.message || "Failed to update agent 2FA");
+    } finally {
+      setToggling2FaUserId("");
     }
   };
 
@@ -730,6 +809,42 @@ const AdminManagementCRM = () => {
             Permissions
           </Button>
 
+          {authUser().user.role === "superadmin" && (
+            <Box
+              sx={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                px: 1.5,
+                py: 1,
+                borderRadius: 1,
+                bgcolor: "background.default",
+                border: "1px solid",
+                borderColor: "divider",
+              }}
+            >
+              <Box>
+                <Typography variant="body2" fontWeight={600}>
+                  CRM Login 2FA
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  {user.crmLogin2FaDisabled ? "Turned off for this agent" : "Requires OTP when 2FA is active"}
+                </Typography>
+              </Box>
+              {toggling2FaUserId === user._id ? (
+                <CircularProgress size={20} />
+              ) : (
+                <Switch
+                  size="small"
+                  checked={!user.crmLogin2FaDisabled}
+                  onChange={(e) => handleAgent2FaToggle(user, e.target.checked)}
+                  color="primary"
+                  inputProps={{ "aria-label": "CRM Login 2FA" }}
+                />
+              )}
+            </Box>
+          )}
+
           <Divider sx={{ borderColor: 'rgba(255, 255, 255, 0.1)', my: 2 }} />
 
           {/* Vapi AI Configuration */}
@@ -1001,6 +1116,42 @@ const AdminManagementCRM = () => {
             Permissions
           </Button>
 
+          {authUser().user.role === "superadmin" && (
+            <Box
+              sx={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                px: 1.5,
+                py: 1,
+                borderRadius: 1,
+                bgcolor: "background.default",
+                border: "1px solid",
+                borderColor: "divider",
+              }}
+            >
+              <Box>
+                <Typography variant="body2" fontWeight={600}>
+                  CRM Login 2FA
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  {user.crmLogin2FaDisabled ? "Turned off for this agent" : "Requires OTP when 2FA is active"}
+                </Typography>
+              </Box>
+              {toggling2FaUserId === user._id ? (
+                <CircularProgress size={20} />
+              ) : (
+                <Switch
+                  size="small"
+                  checked={!user.crmLogin2FaDisabled}
+                  onChange={(e) => handleAgent2FaToggle(user, e.target.checked)}
+                  color="primary"
+                  inputProps={{ "aria-label": "CRM Login 2FA" }}
+                />
+              )}
+            </Box>
+          )}
+
           <AdminSmtpConfigCardSection
             user={user}
             onUpdated={handleSmtpUpdated}
@@ -1161,6 +1312,51 @@ const AdminManagementCRM = () => {
                       color="primary"
                     />
                   )}
+                </Box>
+              </Box>
+            )}
+
+            {/* Global CRM Login 2FA Settings */}
+            {(authUser().user.role === "superadmin") && (
+              <Box sx={{ mb: 4, p: 3, borderRadius: 2, bgcolor: 'background.paper', border: '1px solid', borderColor: 'divider' }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2, gap: 2, flexWrap: 'wrap' }}>
+                  <Box>
+                    <Typography variant="h6" fontWeight="600" gutterBottom>
+                      CRM Login 2FA (Email OTP)
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary">
+                      Set one email address to receive login OTP codes for all CRM agents. You can still turn 2FA off individually on any agent card below.
+                    </Typography>
+                  </Box>
+                  {updatingGlobalSettings ? (
+                    <CircularProgress size={24} />
+                  ) : (
+                    <Switch
+                      checked={globalSettings.crmLogin2FaEnabled}
+                      onChange={(e) => handleCrm2FaToggle(e.target.checked)}
+                      color="primary"
+                      inputProps={{ "aria-label": "CRM Login 2FA" }}
+                    />
+                  )}
+                </Box>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap', p: 2, borderRadius: 1, bgcolor: 'background.default' }}>
+                  <TextField
+                    size="small"
+                    type="email"
+                    label="2FA OTP Receiver Email"
+                    placeholder="security@vocaledge.io"
+                    value={globalSettings.crmLogin2FaEmail}
+                    onChange={(e) => setGlobalSettings((prev) => ({ ...prev, crmLogin2FaEmail: e.target.value }))}
+                    sx={{ minWidth: { xs: '100%', sm: 320 }, flex: 1 }}
+                  />
+                  <Button
+                    variant="contained"
+                    onClick={handleSaveCrm2FaEmail}
+                    disabled={updatingGlobalSettings}
+                    sx={{ textTransform: 'none', fontWeight: 700 }}
+                  >
+                    Save 2FA Email
+                  </Button>
                 </Box>
               </Box>
             )}

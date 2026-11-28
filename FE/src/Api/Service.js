@@ -360,6 +360,9 @@ export const deleteErrorLogsApi = (ids = []) => {
 export const adminCrmLoginApi = (body) => {
   return postApi(`/crm/login`, body);
 };
+export const toggleAgentCrm2FaApi = (id, crmLogin2FaDisabled) => {
+  return patchApi(`/crm/admin/toggle-2fa/${id}`, { crmLogin2FaDisabled });
+};
 export const adminCrmLeadsApi = ({ params }) => {
   const queryString = new URLSearchParams(params).toString();
   return getApi(`/crm/getLeads?${queryString}`);

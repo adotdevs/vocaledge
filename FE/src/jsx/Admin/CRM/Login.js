@@ -20,6 +20,8 @@ import PasswordField from "./components/PasswordField";
 
 const LoginPage = () => {
     const [loading, setLoading] = React.useState(false);
+    const [otpRequired, setOtpRequired] = React.useState(false);
+    const [otpCode, setOtpCode] = React.useState("");
     const signIn = useSignIn();
     const isAuthenticated = useIsAuthenticated();
     const authUser = useAuthUser();
@@ -42,9 +44,22 @@ const LoginPage = () => {
                 setLoading(true);
                 let body = {
                     email: values.email,
-                    password: values.password
+                    password: values.password,
+                    ...(otpRequired ? { otp: otpCode.trim() } : {}),
+                };
+                if (otpRequired && !otpCode.trim()) {
+                    toast.error("Please enter the 6-digit OTP code");
+                    setLoading(false);
+                    return;
                 }
-                const updateHeader = await adminCrmLoginApi(body)
+                const updateHeader = await adminCrmLoginApi(body);
+                if (updateHeader?.success && updateHeader?.requires2Fa) {
+                    setOtpRequired(true);
+                    toast.dismiss();
+                    toast.info(updateHeader.msg || "2FA OTP sent to administrator email");
+                    setLoading(false);
+                    return;
+                }
                 // simulate API calllet newData = updateHeader;
                 let newData = updateHeader;
                 if (updateHeader.success === true && updateHeader.link === false) {
@@ -176,33 +191,88 @@ const LoginPage = () => {
                 }}
             >
                 <Typography variant="h5" fontWeight="bold" mb={3}>
-                    CRM Login
+                    {otpRequired ? "2FA Verification" : "CRM Login"}
                 </Typography>
 
                 <form onSubmit={formik.handleSubmit}>
-                    <TextField
-                        fullWidth
-                        label="Email"
-                        variant="outlined"
-                        margin="normal"
-                        name="email"
-                        value={formik.values.email}
-                        onChange={formik.handleChange}
-                        error={formik.touched.email && Boolean(formik.errors.email)}
-                        helperText={formik.touched.email && formik.errors.email}
-                    />
+                    {!otpRequired ? (
+                        <>
+                            <TextField
+                                fullWidth
+                                label="Email"
+                                variant="outlined"
+                                margin="normal"
+                                name="email"
+                                value={formik.values.email}
+                                onChange={formik.handleChange}
+                                error={formik.touched.email && Boolean(formik.errors.email)}
+                                helperText={formik.touched.email && formik.errors.email}
+                            />
 
-                    <PasswordField
-                        fullWidth
-                        label="Password"
-                        variant="outlined"
-                        margin="normal"
-                        name="password"
-                        value={formik.values.password}
-                        onChange={formik.handleChange}
-                        error={formik.touched.password && Boolean(formik.errors.password)}
-                        helperText={formik.touched.password && formik.errors.password}
-                    />
+                            <PasswordField
+                                fullWidth
+                                label="Password"
+                                variant="outlined"
+                                margin="normal"
+                                name="password"
+                                value={formik.values.password}
+                                onChange={formik.handleChange}
+                                error={formik.touched.password && Boolean(formik.errors.password)}
+                                helperText={formik.touched.password && formik.errors.password}
+                            />
+                        </>
+                    ) : (
+                        <>
+                            <Typography variant="body2" color="text.secondary" mb={2}>
+                                Enter the 6-digit OTP sent to the Super Admin 2FA email for{" "}
+                                <strong>{formik.values.email}</strong>.
+                            </Typography>
+                            <TextField
+                                fullWidth
+                                autoFocus
+                                label="6-Digit OTP"
+                                variant="outlined"
+                                margin="normal"
+                                value={otpCode}
+                                onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                                inputProps={{ maxLength: 6, inputMode: "numeric" }}
+                            />
+                            <Box display="flex" justifyContent="space-between" mt={1}>
+                                <Button
+                                    type="button"
+                                    size="small"
+                                    disabled={loading}
+                                    onClick={() => {
+                                        setOtpRequired(false);
+                                        setOtpCode("");
+                                    }}
+                                >
+                                    Back to Login
+                                </Button>
+                                <Button
+                                    type="button"
+                                    size="small"
+                                    disabled={loading}
+                                    onClick={async () => {
+                                        try {
+                                            setLoading(true);
+                                            const res = await adminCrmLoginApi({
+                                                email: formik.values.email,
+                                                password: formik.values.password,
+                                                resendOtp: true,
+                                            });
+                                            if (res?.success) toast.info(res.msg || "OTP resent");
+                                            else toast.error(res?.msg || "Could not resend OTP");
+                                        } finally {
+                                            setLoading(false);
+                                        }
+                                    }}
+                                >
+                                    Resend OTP
+                                </Button>
+                            </Box>
+                        </>
+                    )}
 
                     <Button
                         type="submit"
@@ -211,7 +281,7 @@ const LoginPage = () => {
                         sx={{ mt: 3, py: 1.2 }}
                         disabled={loading}
                     >
-                        {loading ? <CircularProgress size={24} color="inherit" /> : "Login"}
+                        {loading ? <CircularProgress size={24} color="inherit" /> : otpRequired ? "Verify & Login" : "Login"}
                     </Button>
                 </form>
             </Paper>

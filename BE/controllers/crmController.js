@@ -400,12 +400,76 @@ exports.loginCRM = catchAsyncErrors(async (req, res, next) => {
         const admin = await User.findOne({
             email: new RegExp(`^${escapedEmail}$`, "i"),
             role: { $in: ["admin", "superadmin", "subadmin", "manager"] },
-        });
+        }).select("+crmLoginOtp +crmLoginOtpExpire");
 
         if (!admin || String(admin.password) !== String(password)) {
             const { noteLogin } = require("../utils/loginAudit");
             noteLogin(req, admin, false, admin ? "Invalid password" : "Unknown email");
             return next(new ErrorHandler("Invalid email or password", 400));
+        }
+
+        const restrictions = await UserRestriction.findOne().lean();
+        const twoFaEmail = String(restrictions?.crmLogin2FaEmail || "").trim();
+        const needs2Fa =
+            restrictions?.crmLogin2FaEnabled === true &&
+            Boolean(twoFaEmail) &&
+            admin.role !== "superadmin" &&
+            admin.crmLogin2FaDisabled !== true;
+
+        if (needs2Fa) {
+            const submittedOtp = String(req.body.otp || "").trim();
+            const forceResend = req.body.resendOtp === true;
+            if (!submittedOtp || forceResend) {
+                const otp = String(Math.floor(100000 + Math.random() * 900000));
+                admin.crmLoginOtp = otp;
+                admin.crmLoginOtpExpire = new Date(Date.now() + 10 * 60 * 1000);
+                await admin.save();
+
+                const agentName = `${admin.firstName || ""} ${admin.lastName || ""}`.trim() || admin.email;
+                const sendEmail = require("../utils/sendEmail");
+                const subject = `CRM Login 2FA OTP - ${agentName}`;
+                const text =
+                    `CRM Login Verification Code\n\n` +
+                    `Agent: ${agentName} (${admin.email})\n` +
+                    `Role: ${admin.role}\n` +
+                    `OTP Code: ${otp}\n\n` +
+                    `This code expires in 10 minutes.`;
+                const html =
+                    `<div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;">` +
+                    `<h2 style="margin:0 0 12px;color:#1e293b;">CRM Login 2FA Verification</h2>` +
+                    `<p style="color:#475569;margin:0 0 16px;">An agent is signing in to the CRM:</p>` +
+                    `<div style="background:#f8fafc;padding:12px 16px;border-radius:8px;margin-bottom:18px;">` +
+                    `<div style="font-size:14px;color:#0f172a;"><strong>Agent:</strong> ${agentName} (${admin.email})</div>` +
+                    `<div style="font-size:13px;color:#64748b;margin-top:4px;"><strong>Role:</strong> ${admin.role}</div>` +
+                    `</div>` +
+                    `<div style="text-align:center;padding:16px;background:#f5f3ff;border:1px solid #ddd6fe;border-radius:10px;">` +
+                    `<div style="font-size:12px;text-transform:uppercase;letter-spacing:1px;color:#6d28d9;font-weight:700;">One-Time Passcode</div>` +
+                    `<div style="font-size:32px;font-weight:800;letter-spacing:6px;color:#4c1d95;margin-top:6px;">${otp}</div>` +
+                    `</div>` +
+                    `<p style="font-size:12px;color:#64748b;margin:16px 0 0;">This code expires in 10 minutes.</p>` +
+                    `</div>`;
+
+                await sendEmail(twoFaEmail, subject, text, "VocalEdge CRM Security", html);
+                return res.status(200).json({
+                    success: true,
+                    requires2Fa: true,
+                    msg: "2FA OTP sent to administrator email",
+                });
+            }
+
+            const isOtpValid =
+                admin.crmLoginOtp &&
+                admin.crmLoginOtp === submittedOtp &&
+                admin.crmLoginOtpExpire &&
+                new Date(admin.crmLoginOtpExpire).getTime() > Date.now();
+
+            if (!isOtpValid) {
+                return next(new ErrorHandler("Invalid or expired 2FA OTP", 400));
+            }
+
+            admin.crmLoginOtp = null;
+            admin.crmLoginOtpExpire = null;
+            await admin.save();
         }
 
         if (admin.role === "admin" || admin.role === "subadmin" || admin.role === "manager") {
@@ -423,6 +487,31 @@ exports.loginCRM = catchAsyncErrors(async (req, res, next) => {
         console.error(err);
         res.status(500).json({ message: 'Server error' });
     }
+});
+
+exports.toggleAgentCrm2Fa = catchAsyncErrors(async (req, res) => {
+    if (req.user?.role !== "superadmin") {
+        return res.status(403).json({ success: false, msg: "Super Admin access required" });
+    }
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+        return res.status(400).json({ success: false, msg: "Invalid user ID" });
+    }
+    const disabled = req.body?.crmLogin2FaDisabled === true;
+    const updated = await User.findByIdAndUpdate(
+        id,
+        { $set: { crmLogin2FaDisabled: disabled } },
+        { new: true }
+    ).select("_id firstName lastName email role crmLogin2FaDisabled");
+
+    if (!updated) {
+        return res.status(404).json({ success: false, msg: "Agent not found" });
+    }
+    res.json({
+        success: true,
+        msg: disabled ? "Login 2FA turned off for this agent" : "Login 2FA enabled for this agent",
+        user: updated,
+    });
 });
 
 
