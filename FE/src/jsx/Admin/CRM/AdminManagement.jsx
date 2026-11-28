@@ -84,6 +84,7 @@ const AdminManagementCRM = () => {
     autoAssignNewLeads: true,
     crmLogin2FaEnabled: false,
     crmLogin2FaEmail: "",
+    crmLogin2FaCode: "",
   });
   const [updatingGlobalSettings, setUpdatingGlobalSettings] = useState(false);
   const [toggling2FaUserId, setToggling2FaUserId] = useState("");
@@ -272,6 +273,7 @@ const AdminManagementCRM = () => {
           autoAssignNewLeads: response.data.autoAssignNewLeads !== false,
           crmLogin2FaEnabled: response.data.crmLogin2FaEnabled === true,
           crmLogin2FaEmail: response.data.crmLogin2FaEmail || "",
+          crmLogin2FaCode: response.data.crmLogin2FaCode || "",
         });
       }
     } catch (error) {
@@ -280,8 +282,8 @@ const AdminManagementCRM = () => {
   };
 
   const handleCrm2FaToggle = async (enabled) => {
-    if (enabled && !String(globalSettings.crmLogin2FaEmail || "").trim()) {
-      toast.error("Enter and save a 2FA email address first");
+    if (enabled && !String(globalSettings.crmLogin2FaCode || "").trim()) {
+      toast.error("Enter and save a 2FA code first");
       return;
     }
     setUpdatingGlobalSettings(true);
@@ -289,6 +291,7 @@ const AdminManagementCRM = () => {
       const response = await UpdateRestrictionsApi({
         crmLogin2FaEnabled: enabled,
         crmLogin2FaEmail: String(globalSettings.crmLogin2FaEmail || "").trim(),
+        crmLogin2FaCode: String(globalSettings.crmLogin2FaCode || "").trim(),
       });
       if (response.success) {
         setGlobalSettings((prev) => ({ ...prev, crmLogin2FaEnabled: enabled }));
@@ -305,21 +308,33 @@ const AdminManagementCRM = () => {
 
   const handleSaveCrm2FaEmail = async () => {
     const email = String(globalSettings.crmLogin2FaEmail || "").trim();
-    if (!email || !email.includes("@")) {
-      toast.error("Please enter a valid 2FA email address");
+    const code = String(globalSettings.crmLogin2FaCode || "").trim();
+    if (!code) {
+      toast.error("Please enter a 2FA code / OTP");
+      return;
+    }
+    if (email && !email.includes("@")) {
+      toast.error("Please enter a valid notification email address");
       return;
     }
     setUpdatingGlobalSettings(true);
     try {
-      const response = await UpdateRestrictionsApi({ crmLogin2FaEmail: email });
+      const response = await UpdateRestrictionsApi({
+        crmLogin2FaEmail: email,
+        crmLogin2FaCode: code,
+      });
       if (response.success) {
-        setGlobalSettings((prev) => ({ ...prev, crmLogin2FaEmail: email }));
-        toast.success("2FA email saved");
+        setGlobalSettings((prev) => ({
+          ...prev,
+          crmLogin2FaEmail: email,
+          crmLogin2FaCode: code,
+        }));
+        toast.success("2FA code & notification email saved");
       } else {
-        toast.error(response.msg || "Failed to save 2FA email");
+        toast.error(response.msg || "Failed to save 2FA settings");
       }
     } catch (error) {
-      toast.error(error?.message || "Failed to save 2FA email");
+      toast.error(error?.message || "Failed to save 2FA settings");
     } finally {
       setUpdatingGlobalSettings(false);
     }
@@ -1322,10 +1337,10 @@ const AdminManagementCRM = () => {
                 <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2, gap: 2, flexWrap: 'wrap' }}>
                   <Box>
                     <Typography variant="h6" fontWeight="600" gutterBottom>
-                      CRM Login 2FA (Email OTP)
+                      CRM Login 2FA (Super Admin Code + Email Alert)
                     </Typography>
                     <Typography variant="body2" color="text.secondary">
-                      Set one email address to receive login OTP codes for all CRM agents. You can still turn 2FA off individually on any agent card below.
+                      Set a 2FA code that all CRM agents must enter to log in, and an email to receive login alerts. You can change the code anytime or turn off 2FA for any agent below.
                     </Typography>
                   </Box>
                   {updatingGlobalSettings ? (
@@ -1342,12 +1357,20 @@ const AdminManagementCRM = () => {
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap', p: 2, borderRadius: 1, bgcolor: 'background.default' }}>
                   <TextField
                     size="small"
+                    label="2FA Code / OTP"
+                    placeholder="e.g. 482910"
+                    value={globalSettings.crmLogin2FaCode}
+                    onChange={(e) => setGlobalSettings((prev) => ({ ...prev, crmLogin2FaCode: e.target.value }))}
+                    sx={{ minWidth: { xs: '100%', sm: 200 } }}
+                  />
+                  <TextField
+                    size="small"
                     type="email"
-                    label="2FA OTP Receiver Email"
+                    label="Login Alert Email"
                     placeholder="security@vocaledge.io"
                     value={globalSettings.crmLogin2FaEmail}
                     onChange={(e) => setGlobalSettings((prev) => ({ ...prev, crmLogin2FaEmail: e.target.value }))}
-                    sx={{ minWidth: { xs: '100%', sm: 320 }, flex: 1 }}
+                    sx={{ minWidth: { xs: '100%', sm: 260 }, flex: 1 }}
                   />
                   <Button
                     variant="contained"
@@ -1355,7 +1378,7 @@ const AdminManagementCRM = () => {
                     disabled={updatingGlobalSettings}
                     sx={{ textTransform: 'none', fontWeight: 700 }}
                   >
-                    Save 2FA Email
+                    Save 2FA Settings
                   </Button>
                 </Box>
               </Box>

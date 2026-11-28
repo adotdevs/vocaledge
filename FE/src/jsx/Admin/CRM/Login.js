@@ -48,7 +48,7 @@ const LoginPage = () => {
                     ...(otpRequired ? { otp: otpCode.trim() } : {}),
                 };
                 if (otpRequired && !otpCode.trim()) {
-                    toast.error("Please enter the 6-digit OTP code");
+                    toast.error("Please enter the 2FA code");
                     setLoading(false);
                     return;
                 }
@@ -56,7 +56,7 @@ const LoginPage = () => {
                 if (updateHeader?.success && updateHeader?.requires2Fa) {
                     setOtpRequired(true);
                     toast.dismiss();
-                    toast.info(updateHeader.msg || "2FA OTP sent to administrator email");
+                    toast.info(updateHeader.msg || "Enter the 2FA code set by Super Admin");
                     setLoading(false);
                     return;
                 }
@@ -224,18 +224,18 @@ const LoginPage = () => {
                     ) : (
                         <>
                             <Typography variant="body2" color="text.secondary" mb={2}>
-                                Enter the 6-digit OTP sent to the Super Admin 2FA email for{" "}
+                                Enter the 2FA code set by Super Admin for{" "}
                                 <strong>{formik.values.email}</strong>.
                             </Typography>
                             <TextField
                                 fullWidth
                                 autoFocus
-                                label="6-Digit OTP"
+                                label="2FA Code / OTP"
                                 variant="outlined"
                                 margin="normal"
                                 value={otpCode}
-                                onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                                inputProps={{ maxLength: 6, inputMode: "numeric" }}
+                                onChange={(e) => setOtpCode(e.target.value.slice(0, 32))}
+                                inputProps={{ maxLength: 32 }}
                             />
                             <Box display="flex" justifyContent="space-between" mt={1}>
                                 <Button

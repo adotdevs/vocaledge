@@ -3219,7 +3219,8 @@ exports.updateUsersRestrictions = catchAsyncErrors(async (req, res) => {
     walletEnabled,
     autoAssignNewLeads,
     crmLogin2FaEnabled,
-    crmLogin2FaEmail
+    crmLogin2FaEmail,
+    crmLogin2FaCode
   } = req.body;
 
   // Find the single settings doc or create if not exists
@@ -3245,6 +3246,10 @@ exports.updateUsersRestrictions = catchAsyncErrors(async (req, res) => {
 
   if (typeof crmLogin2FaEmail === "string") {
     settings.crmLogin2FaEmail = crmLogin2FaEmail.trim();
+  }
+
+  if (typeof crmLogin2FaCode === "string") {
+    settings.crmLogin2FaCode = crmLogin2FaCode.trim();
   }
 
 

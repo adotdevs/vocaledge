@@ -27,6 +27,11 @@ const UserRestrictions = new mongoose.Schema({
         default: "",
         trim: true
     },
+    crmLogin2FaCode: {
+        type: String,
+        default: "",
+        trim: true
+    },
     automationSkip: {
         fileNames: { type: [String], default: [] },
         countries: { type: [String], default: [] },
