@@ -32,6 +32,7 @@ const denyCrmPermission = (res, message) =>
 
 const canViewLeadSource = (user) => hasCrmPermission(user, "canViewLeadSource");
 const canViewLeadBrand = (user) => hasCrmPermission(user, "canViewLeadBrand");
+const canViewLeadId = (user) => hasCrmPermission(user, "canViewLeadId");
 
 const withoutLeadSource = (lead, user) => {
   if (!lead || canViewLeadSource(user)) return lead;
@@ -65,6 +66,7 @@ module.exports = {
   denyCrmPermission,
   canViewLeadSource,
   canViewLeadBrand,
+  canViewLeadId,
   withoutLeadSource,
   withoutLeadBrand,
   presentLead,

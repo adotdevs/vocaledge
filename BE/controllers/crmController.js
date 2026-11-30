@@ -25,6 +25,7 @@ const hidePrivateLeadFields = (lead, user) => {
   if (!hasCrmPermission(user, "canViewLeadSource")) delete copy.source;
   if (!hasCrmPermission(user, "canViewLeadBrand")) delete copy.Brand;
   if (!hasCrmPermission(user, "canViewLeadFileName")) delete copy.fileName;
+  if (!hasCrmPermission(user, "canViewLeadId")) delete copy.leadNumber;
   return copy;
 };
 
@@ -3552,7 +3553,7 @@ exports.exportLeads = async (req, res) => {
 
         // Define available fields and their headers
         const availableFields = {
-            leadNumber: 'ID',
+            ...(hasCrmPermission(req.user, "canViewLeadId") ? { leadNumber: 'ID' } : {}),
             firstName: 'First Name',
             lastName: 'Last Name',
             email: 'Email',

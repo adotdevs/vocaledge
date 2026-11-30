@@ -379,6 +379,7 @@ const LeadListStatistics = () => {
   const navigate = useNavigate();
   const { can, ready } = useLiveCrmUser();
   const canViewCommandCenter = can("canViewCommandCenter");
+  const canViewLeadId = can("canViewLeadId");
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileMenu, setIsMobileMenu] = useState(false);
   const initialUiRef = useRef(null);
@@ -1673,6 +1674,7 @@ const LeadListStatistics = () => {
                             }}
                           />
                         </TableCell>
+                        {canViewLeadId && (
                         <TableCell
                           sx={{
                             width: 52,
@@ -1690,6 +1692,7 @@ const LeadListStatistics = () => {
                         >
                           #
                         </TableCell>
+                        )}
                         <TableCell
                           sx={{
                             width: 128,
@@ -1699,7 +1702,7 @@ const LeadListStatistics = () => {
                             px: "6px !important",
                             ...(matrixAgents.length > 16 && {
                               position: "sticky",
-                              left: 86,
+                              left: canViewLeadId ? 86 : 34,
                               zIndex: 4,
                             }),
                             bgcolor: "#f8fafc !important",
@@ -1770,13 +1773,13 @@ const LeadListStatistics = () => {
                     <TableBody>
                       {matrixLoading && matrixLeads.length === 0 ? (
                         <TableRow>
-                          <TableCell colSpan={3 + matrixAgents.length} align="center" sx={{ py: 8 }}>
+                          <TableCell colSpan={(canViewLeadId ? 3 : 2) + matrixAgents.length} align="center" sx={{ py: 8 }}>
                             <CircularProgress size={28} sx={{ color: "#6d28d9" }} />
                           </TableCell>
                         </TableRow>
                       ) : matrixLeads.length === 0 ? (
                         <TableRow>
-                          <TableCell colSpan={3 + matrixAgents.length} align="center" sx={{ py: 7 }}>
+                          <TableCell colSpan={(canViewLeadId ? 3 : 2) + matrixAgents.length} align="center" sx={{ py: 7 }}>
                             <Typography variant="body2" color="text.secondary">
                               No leads match the current filters.
                             </Typography>
@@ -1821,6 +1824,7 @@ const LeadListStatistics = () => {
                                   }
                                 />
                               </TableCell>
+                              {canViewLeadId && (
                               <TableCell
                                 sx={{
                                   width: 52,
@@ -1841,6 +1845,7 @@ const LeadListStatistics = () => {
                               >
                                 {leadNum}
                               </TableCell>
+                              )}
                               <TableCell
                                 sx={{
                                   width: 128,
@@ -1850,7 +1855,7 @@ const LeadListStatistics = () => {
                                   px: "6px !important",
                                   ...(matrixAgents.length > 16 && {
                                     position: "sticky",
-                                    left: 86,
+                                    left: canViewLeadId ? 86 : 34,
                                     zIndex: 2,
                                   }),
                                   bgcolor: isChecked ? "#f5f3ff" : "#fff",
@@ -2044,10 +2049,14 @@ const LeadListStatistics = () => {
                             "Unnamed Lead"}
                         </Typography>
                         <Typography variant="caption" color="text.secondary" fontWeight={700}>
-                          {matrixLeadMenu.lead.leadNumber
-                            ? `#${matrixLeadMenu.lead.leadNumber}`
-                            : `#${String(matrixLeadMenu.lead._id).slice(-5).toUpperCase()}`}
-                          {matrixLeadMenu.agentName ? ` · Viewing ${matrixLeadMenu.agentName}` : ""}
+                          {canViewLeadId
+                            ? matrixLeadMenu.lead.leadNumber
+                              ? `#${matrixLeadMenu.lead.leadNumber}`
+                              : `#${String(matrixLeadMenu.lead._id).slice(-5).toUpperCase()}`
+                            : ""}
+                          {matrixLeadMenu.agentName
+                            ? `${canViewLeadId ? " · " : ""}Viewing ${matrixLeadMenu.agentName}`
+                            : ""}
                         </Typography>
                       </Box>
                       <IconButton
@@ -3352,7 +3361,10 @@ const LeadListStatistics = () => {
                               return (
                                 <TableRow key={log._id} hover>
                                   <TableCell sx={{ fontWeight: 800, color: "#0f172a" }}>
-                                    #{log.leadNumber || String(log.leadId || "").slice(-5)} · {log.leadName || "Lead"}
+                                    {canViewLeadId
+                                      ? `#${log.leadNumber || String(log.leadId || "").slice(-5)} · `
+                                      : ""}
+                                    {log.leadName || "Lead"}
                                   </TableCell>
                                   <TableCell>{log.ruleName || "Rotation Rule"}</TableCell>
                                   <TableCell>
@@ -3431,7 +3443,8 @@ const LeadListStatistics = () => {
                               />
                               <Box>
                                 <Typography variant="body2" fontWeight={800} color="#0f172a">
-                                  {act.lastAction} on Lead #{lead.leadNumber || String(lead._id || "").slice(-5)} (
+                                  {act.lastAction} on Lead
+                                  {canViewLeadId ? ` #${lead.leadNumber || String(lead._id || "").slice(-5)}` : ""} (
                                   {`${lead.firstName || ""} ${lead.lastName || ""}`.trim() || "Lead"})
                                 </Typography>
                                 <Typography variant="caption" color="text.secondary">
@@ -3618,7 +3631,7 @@ const LeadListStatistics = () => {
                                   }}
                                 />
                               </TableCell>
-                              <TableCell>Lead ID</TableCell>
+                              {canViewLeadId && <TableCell>Lead ID</TableCell>}
                               <TableCell>Lead / Contact</TableCell>
                               <TableCell>List / Source</TableCell>
                               <TableCell>Brand</TableCell>
@@ -3633,7 +3646,7 @@ const LeadListStatistics = () => {
                           <TableBody>
                             {filteredAgentLeads.length === 0 ? (
                               <TableRow>
-                                <TableCell colSpan={11} align="center" sx={{ py: 5 }}>
+                                <TableCell colSpan={canViewLeadId ? 11 : 10} align="center" sx={{ py: 5 }}>
                                   <Typography variant="body2" color="text.secondary">
                                     No leads match the current search or status filter.
                                   </Typography>
@@ -3670,9 +3683,11 @@ const LeadListStatistics = () => {
                                         }}
                                       />
                                     </TableCell>
+                                    {canViewLeadId && (
                                     <TableCell sx={{ fontWeight: 900, color: "#0f172a" }}>
                                       {leadIdDisplay}
                                     </TableCell>
+                                    )}
                                     <TableCell>
                                       <Typography variant="body2" fontWeight={800} color="#0f172a" sx={{ fontSize: 13 }}>
                                         {fullName}

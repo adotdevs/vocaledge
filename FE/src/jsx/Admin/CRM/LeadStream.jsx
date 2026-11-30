@@ -299,6 +299,7 @@ const LeadStream = () => {
     const canViewLeadSource = can('canViewLeadSource');
     const canViewLeadBrand = can('canViewLeadBrand');
     const canViewLeadFileName = can('canViewLeadFileName');
+    const canViewLeadId = can('canViewLeadId');
     const canViewStreamLogs = can('canViewStreamLogs');
     const [loading, setLoading] = useState(true);
     const [lead, setLead] = useState(null);
@@ -2183,7 +2184,7 @@ const LeadStream = () => {
                                 {lead?.firstName || ''} {lead?.lastName || ''}
                             </Typography>
                             <Typography variant="caption" color="text.secondary">
-                                {Number.isInteger(lead?.leadNumber) ? `#${lead.leadNumber}` : "—"} • {totalActivities} activities
+                                {canViewLeadId && Number.isInteger(lead?.leadNumber) ? `#${lead.leadNumber} • ` : ""}{totalActivities} activities
                             </Typography>
                         </Box>
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, ml: 'auto' }}>

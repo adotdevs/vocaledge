@@ -4,6 +4,7 @@ const getDocGenerationModel = require("../crmDB/models/docGenerationModel");
 const getLeadModel = require("../crmDB/models/leadsModel");
 const { applyLeadVisibilityToQuery } = require("./crmController");
 const { ensureDocTemplates } = require("../utils/docCenter");
+const { hasCrmPermission } = require("../utils/crmPermissions");
 
 const RESERVED_KEYS = new Set([
   "client_name",
@@ -42,9 +43,9 @@ const publicTemplate = (template, { includeHtml = false } = {}) => ({
 
 const leadName = (lead) => `${lead?.firstName || ""} ${lead?.lastName || ""}`.replace(/\s+/g, " ").trim();
 
-const presentLead = (lead) => ({
+const presentLead = (lead, user = null) => ({
   _id: lead._id,
-  leadNumber: lead.leadNumber || null,
+  leadNumber: !user || hasCrmPermission(user, "canViewLeadId") ? (lead.leadNumber || null) : null,
   firstName: lead.firstName || "",
   lastName: lead.lastName || "",
   fullName: leadName(lead),
@@ -132,7 +133,7 @@ exports.searchDocClients = async (req, res) => {
       await applyLeadVisibilityToQuery(query, req.user);
       const lead = await Lead.findOne(query).select(LEAD_FIELDS).lean();
       if (!lead) return res.status(404).json({ success: false, msg: "Client not found" });
-      return res.json({ success: true, clients: [presentLead(lead)] });
+      return res.json({ success: true, clients: [presentLead(lead, req.user)] });
     }
 
     const search = String(req.query.q || "").trim().replace(/^#/, "");
@@ -146,7 +147,7 @@ exports.searchDocClients = async (req, res) => {
         { email: pattern },
         { phone: pattern },
         { Address: pattern },
-        ...(/^\d+$/.test(search) ? [{ leadNumber: Number(search) }] : []),
+        ...(hasCrmPermission(req.user, "canViewLeadId") && /^\d+$/.test(search) ? [{ leadNumber: Number(search) }] : []),
       ],
     };
     if (search.includes(" ")) {
@@ -160,7 +161,7 @@ exports.searchDocClients = async (req, res) => {
     }
     await applyLeadVisibilityToQuery(query, req.user);
     const leads = await Lead.find(query).select(LEAD_FIELDS).sort({ updatedAt: -1, createdAt: -1 }).limit(15).lean();
-    res.json({ success: true, clients: leads.map(presentLead) });
+    res.json({ success: true, clients: leads.map((lead) => presentLead(lead, req.user)) });
   } catch (error) {
     console.error("searchDocClients:", error);
     res.status(500).json({ success: false, msg: "Could not search clients" });
@@ -183,6 +184,7 @@ exports.listDocHistory = async (req, res) => {
       query["createdBy.userId"] = req.user._id;
     }
     const rows = await DocGeneration.find(query).sort({ createdAt: -1 }).limit(12).lean();
+    const allowLeadId = hasCrmPermission(req.user, "canViewLeadId");
     res.json({
       success: true,
       history: rows.map((row) => ({
@@ -190,7 +192,7 @@ exports.listDocHistory = async (req, res) => {
         templateKey: row.templateKey,
         templateTitle: row.templateTitle,
         leadId: row.leadId,
-        leadNumber: row.leadNumber,
+        leadNumber: allowLeadId ? row.leadNumber : null,
         clientName: row.clientName,
         action: row.action,
         values: row.values || {},

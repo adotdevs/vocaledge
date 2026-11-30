@@ -2795,6 +2795,7 @@ const LeadsPage = () => {
     const canViewLeadSource = can('canViewLeadSource');
     const canViewLeadBrand = can('canViewLeadBrand');
     const canViewLeadFileName = can('canViewLeadFileName');
+    const canViewLeadId = can('canViewLeadId');
     const signedInUserId = String(authUser()?.user?._id || "");
     const [leadColumns, setLeadColumns] = useState(() => readStoredLeadColumns(signedInUserId));
     const [columnPanelPos, setColumnPanelPos] = useState(null);
@@ -2809,7 +2810,7 @@ const LeadsPage = () => {
     const showLeadColumn = useCallback((key) => (
         Array.isArray(leadColumns) && leadColumns.includes(key) && columnAllowed(key)
     ), [leadColumns, columnAllowed]);
-    const leadColumnCount = 5 + LEAD_COLUMN_OPTIONS.filter((column) => showLeadColumn(column.key)).length;
+    const leadColumnCount = (canViewLeadId ? 5 : 4) + LEAD_COLUMN_OPTIONS.filter((column) => showLeadColumn(column.key)).length;
 
     useEffect(() => {
         const stored = readStoredLeadColumns(signedInUserId);
@@ -4882,9 +4883,11 @@ const LeadsPage = () => {
                                                     />
                                                 </TableCell>
                                                 <TableCell />
+                                                {canViewLeadId && (
                                                 <TableCell sx={{ fontWeight: "bold", color: "text.secondary", minWidth: 96 }}>
                                                     ID
                                                 </TableCell>
+                                                )}
                                                 {showLeadColumn("contact") && (
                                                 <TableCell sx={{ fontWeight: "bold", color: "text.secondary", minWidth: 200 }}>
                                                     Contact
@@ -4977,9 +4980,11 @@ const LeadsPage = () => {
                                                                 {expandedLead === lead._id ? <KeyboardArrowUp /> : <KeyboardArrowDown />}
                                                             </IconButton>
                                                         </TableCell>
+                                                        {canViewLeadId && (
                                                         <TableCell sx={{ fontVariantNumeric: "tabular-nums", fontWeight: 700, color: "text.primary", whiteSpace: "nowrap" }}>
                                                             {Number.isInteger(lead.leadNumber) ? `#${lead.leadNumber}` : "—"}
                                                         </TableCell>
+                                                        )}
                                                         {showLeadColumn("contact") && (
                                                         <TableCell>
                                                             <Box>

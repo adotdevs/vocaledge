@@ -6,6 +6,7 @@ export const CRM_PERMISSIONS = [
   { key: "canViewLeadSource", label: "See lead source", detail: "Show the source field on leads. Hidden until you turn it on.", group: "Leads", roles: ["admin", "subadmin"] },
   { key: "canViewLeadBrand", label: "See lead brand", detail: "Show the brand field on leads. Hidden until you turn it on.", group: "Leads", roles: ["admin", "subadmin"] },
   { key: "canViewLeadFileName", label: "See file name", detail: "Show the file name field on leads. Hidden until you turn it on.", group: "Leads", roles: ["admin", "subadmin"] },
+  { key: "canViewLeadId", label: "See lead ID", detail: "Show the lead ID number (#) on leads and across the CRM. Hidden until you turn it on.", group: "Leads", roles: ["admin", "subadmin"] },
   { key: "canViewStreamLogs", label: "See stream logs", detail: "See status, agent, field, email, and call changes on a lead stream. Hidden until you turn it on. Comments stay visible.", group: "Leads", roles: ["admin", "subadmin"] },
   { key: "canAccessChat", label: "Chat access", detail: "Send and receive messages with other agents. Hidden until you turn it on.", group: "Chat", roles: ["admin", "subadmin"] },
   { key: "canUseDocuments", label: "Use documents", detail: "Open templates, fill a client, and copy, download, or create a PDF.", group: "Documents", roles: ["admin", "subadmin"], defaultOn: true },
@@ -39,7 +40,8 @@ const DEFAULT_ON = new Set(
 
 export const isPermissionOn = (user, key) => {
   if (!user) return false;
-  if (user.role === "superadmin" || user.role === "manager") return true;
+  if (user.role === "superadmin") return true;
+  if (user.role === "manager" && key !== "canViewLeadId") return true;
   const bag = user.role === "subadmin" ? user.permissions : user.adminPermissions;
   const value = bag?.[key];
   if ((key === "canEditDocuments" || key === "canDeleteDocuments") && !isPermissionOn(user, "canUseDocuments")) {

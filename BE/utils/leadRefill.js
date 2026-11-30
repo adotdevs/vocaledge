@@ -200,6 +200,7 @@ const presentLead = (lead, viewer, owner) => {
     if (!hasCrmPermission(viewer, "canViewLeadSource")) delete copy.source;
     if (!hasCrmPermission(viewer, "canViewLeadBrand")) delete copy.Brand;
     if (!hasCrmPermission(viewer, "canViewLeadFileName")) delete copy.fileName;
+    if (!hasCrmPermission(viewer, "canViewLeadId")) delete copy.leadNumber;
     copy.agent = {
         _id: owner._id,
         firstName: owner.firstName,
