@@ -430,11 +430,11 @@ export const getLeadAutomationLogsApi = (params = {}) => getApi(`/crm/lead-autom
 export const clearLeadAutomationLogsApi = (ruleId = "") => deleteApi(`/crm/lead-automation/logs${ruleId ? `?ruleId=${encodeURIComponent(ruleId)}` : ""}`);
 export const getLeadShortageAlertsApi = () => getApi(`/crm/lead-shortage-alerts`);
 export const ignoreLeadShortageAlertApi = (id) => postApi(`/crm/lead-shortage-alerts/${id}/ignore`, {});
-export const deleteLeadApi = (leadId) => {
-  return deleteApi(`/crm/deleteLead/${leadId}`);
+export const deleteLeadApi = (leadId, password) => {
+  return deleteApi(`/crm/deleteLead/${leadId}`, { data: { password } });
 };
-export const deleteLeadsBulkApi = (leadIds) => {
-  return postApi(`/crm/bulkDeleteLeads`, { leadIds });
+export const deleteLeadsBulkApi = (leadIds, password) => {
+  return postApi(`/crm/bulkDeleteLeads`, { leadIds, password });
 };
 const readDeleteAllError = async (response, fallback) => {
   try {

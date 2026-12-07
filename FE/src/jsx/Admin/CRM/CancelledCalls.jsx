@@ -47,7 +47,8 @@ import {
     initiateCallApi,
     bulkCallLeadsApi,
 } from '../../../Api/Service';
-import { deleteLeadApi } from '../../../Api/Service';
+import { deleteLeadApi, deleteLeadsBulkApi } from '../../../Api/Service';
+import LeadDeletePasswordField from './components/LeadDeletePasswordField';
 import { useAuthUser } from 'react-auth-kit';
 import useLiveCrmUser from './useLiveCrmUser';
 import { useNavigate } from 'react-router-dom';
@@ -71,6 +72,7 @@ const CancelledCalls = () => {
     const [deletingBulk, setDeletingBulk] = useState(false); // Track bulk delete in progress
     const [bulkDeleteDialogOpen, setBulkDeleteDialogOpen] = useState(false); // Dialog state for bulk delete
     const [deleteBulkLeadCheckbox, setDeleteBulkLeadCheckbox] = useState(false); // Checkbox state for bulk delete lead
+    const [leadDeletePassword, setLeadDeletePassword] = useState('');
     const [callingBulk, setCallingBulk] = useState(false); // Track bulk call in progress
     const [deletingByStatus, setDeletingByStatus] = useState(null);
     const [recallingCall, setRecallingCall] = useState(null);
@@ -480,7 +482,7 @@ const CancelledCalls = () => {
         }
     };
 
-    const handleDeleteCall = async (callId, deleteLead = false) => {
+    const handleDeleteCall = async (callId, deleteLead = false, password = '') => {
         try {
             setDeletingCall(callId);
             
@@ -496,11 +498,11 @@ const CancelledCalls = () => {
                 // Delete lead if checkbox was checked
                 if (deleteLead && isSuperAdmin && leadId) {
                     try {
-                        const leadResponse = await deleteLeadApi(leadId);
+                        const leadResponse = await deleteLeadApi(leadId, password);
                         if (leadResponse.success) {
                             toast.success('Lead deleted successfully');
                         } else {
-                            toast.warning('Call deleted but failed to delete lead: ' + (leadResponse.message || 'Unknown error'));
+                            toast.warning('Call deleted but failed to delete lead: ' + (leadResponse.msg || leadResponse.message || 'Unknown error'));
                         }
                     } catch (leadError) {
                         console.error('Error deleting lead:', leadError);
@@ -564,7 +566,7 @@ const CancelledCalls = () => {
     });
 
     // Handle bulk delete
-    const handleBulkDelete = async (deleteLeads = false) => {
+    const handleBulkDelete = async (deleteLeads = false, password = '') => {
         if (selectedCalls.length === 0) {
             toast.warning('Please select calls to delete');
             return;
@@ -595,16 +597,11 @@ const CancelledCalls = () => {
                     
                     if (leadIdsToDelete.size > 0) {
                         try {
-                            const leadDeletePromises = Array.from(leadIdsToDelete).map(leadId => deleteLeadApi(leadId));
-                            const leadResults = await Promise.allSettled(leadDeletePromises);
-                            const successfulLeads = leadResults.filter(r => r.status === 'fulfilled' && r.value.success).length;
-                            const failedLeads = leadIdsToDelete.size - successfulLeads;
-                            
-                            if (successfulLeads > 0) {
-                                toast.success(`Successfully deleted ${successfulLeads} lead(s)`);
-                            }
-                            if (failedLeads > 0) {
-                                toast.warning(`Failed to delete ${failedLeads} lead(s)`);
+                            const leadResponse = await deleteLeadsBulkApi(Array.from(leadIdsToDelete), password);
+                            if (leadResponse.success) {
+                                toast.success(leadResponse.msg || `Successfully deleted ${leadIdsToDelete.size} lead(s)`);
+                            } else {
+                                toast.warning(leadResponse.msg || 'Calls deleted but failed to delete leads');
                             }
                         } catch (leadError) {
                             console.error('Error deleting leads:', leadError);
@@ -1117,15 +1114,27 @@ const CancelledCalls = () => {
                                     const callToDelete = cancelledCalls.find(c => c._id === deleteCallConfirm);
                                     const hasLead = callToDelete?.leadId;
                                     return hasLead && isSuperAdmin ? (
-                                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 2 }}>
-                                            <Checkbox
-                                                checked={deleteLeadCheckbox}
-                                                onChange={(e) => setDeleteLeadCheckbox(e.target.checked)}
-                                                disabled={deletingCall}
-                                            />
-                                            <Typography variant="body2">
-                                                Also delete the lead from the system
-                                            </Typography>
+                                        <Box sx={{ mt: 2 }}>
+                                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                                <Checkbox
+                                                    checked={deleteLeadCheckbox}
+                                                    onChange={(e) => {
+                                                        setDeleteLeadCheckbox(e.target.checked);
+                                                        if (!e.target.checked) setLeadDeletePassword('');
+                                                    }}
+                                                    disabled={deletingCall}
+                                                />
+                                                <Typography variant="body2">
+                                                    Also delete the lead from the system
+                                                </Typography>
+                                            </Box>
+                                            {deleteLeadCheckbox && (
+                                                <LeadDeletePasswordField
+                                                    value={leadDeletePassword}
+                                                    onChange={setLeadDeletePassword}
+                                                    disabled={!!deletingCall}
+                                                />
+                                            )}
                                         </Box>
                                     ) : null;
                                 })()}
@@ -1134,14 +1143,15 @@ const CancelledCalls = () => {
                                 <Button onClick={() => {
                                     setDeleteCallConfirm(null);
                                     setDeleteLeadCheckbox(false);
+                                    setLeadDeletePassword('');
                                 }} disabled={deletingCall}>
                                     Cancel
                                 </Button>
                                 <Button
                                     variant="contained"
                                     color="error"
-                                    onClick={() => handleDeleteCall(deleteCallConfirm, deleteLeadCheckbox)}
-                                    disabled={deletingCall}
+                                    onClick={() => handleDeleteCall(deleteCallConfirm, deleteLeadCheckbox, leadDeletePassword)}
+                                    disabled={deletingCall || (deleteLeadCheckbox && !leadDeletePassword.trim())}
                                     startIcon={deletingCall ? <CircularProgress size={20} /> : <DeleteIcon />}
                                 >
                                     {deletingCall ? 'Deleting...' : 'Delete'}
@@ -1172,15 +1182,27 @@ const CancelledCalls = () => {
                                         return call?.leadId;
                                     });
                                     return hasAnyLead && isSuperAdmin ? (
-                                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 2 }}>
-                                            <Checkbox
-                                                checked={deleteBulkLeadCheckbox}
-                                                onChange={(e) => setDeleteBulkLeadCheckbox(e.target.checked)}
-                                                disabled={deletingBulk}
-                                            />
-                                            <Typography variant="body2">
-                                                Also delete the leads from the system
-                                            </Typography>
+                                        <Box sx={{ mt: 2 }}>
+                                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                                <Checkbox
+                                                    checked={deleteBulkLeadCheckbox}
+                                                    onChange={(e) => {
+                                                        setDeleteBulkLeadCheckbox(e.target.checked);
+                                                        if (!e.target.checked) setLeadDeletePassword('');
+                                                    }}
+                                                    disabled={deletingBulk}
+                                                />
+                                                <Typography variant="body2">
+                                                    Also delete the leads from the system
+                                                </Typography>
+                                            </Box>
+                                            {deleteBulkLeadCheckbox && (
+                                                <LeadDeletePasswordField
+                                                    value={leadDeletePassword}
+                                                    onChange={setLeadDeletePassword}
+                                                    disabled={deletingBulk}
+                                                />
+                                            )}
                                         </Box>
                                     ) : null;
                                 })()}
@@ -1189,6 +1211,7 @@ const CancelledCalls = () => {
                                 <Button onClick={() => {
                                     setBulkDeleteDialogOpen(false);
                                     setDeleteBulkLeadCheckbox(false);
+                                    setLeadDeletePassword('');
                                 }} disabled={deletingBulk}>
                                     Cancel
                                 </Button>
@@ -1196,10 +1219,11 @@ const CancelledCalls = () => {
                                     variant="contained"
                                     color="error"
                                     onClick={() => {
-                                        handleBulkDelete(deleteBulkLeadCheckbox);
+                                        handleBulkDelete(deleteBulkLeadCheckbox, leadDeletePassword);
                                         setBulkDeleteDialogOpen(false);
+                                        setLeadDeletePassword('');
                                     }}
-                                    disabled={deletingBulk}
+                                    disabled={deletingBulk || (deleteBulkLeadCheckbox && !leadDeletePassword.trim())}
                                     startIcon={deletingBulk ? <CircularProgress size={20} /> : <DeleteIcon />}
                                 >
                                     {deletingBulk ? 'Deleting...' : 'Delete'}

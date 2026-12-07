@@ -27,11 +27,11 @@ const passwordsMatch = (stored, given) => {
     return crypto.timingSafeEqual(left, right);
 };
 
-// Delete-all must be confirmed with the signed-in superadmin's account password.
-const assertDeleteAllPassword = async (req, res) => {
+// Lead deletes must be confirmed with the signed-in superadmin's account password.
+const assertDeleteAllPassword = async (req, res, emptyMessage = 'Enter your password to delete leads') => {
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
     if (!password.trim()) {
-        res.status(400).json({ success: false, msg: 'Enter your password to delete all leads' });
+        res.status(400).json({ success: false, msg: emptyMessage });
         return false;
     }
     const account = await User.findById(req.user._id).select('password').lean();
@@ -2300,6 +2300,8 @@ exports.deleteLead = async (req, res) => {
             });
         }
 
+        if (!(await assertDeleteAllPassword(req, res, 'Enter your password to delete this lead'))) return;
+
         const Lead = await getLeadModel();
         const lead = await Lead.findById(req.params.id);
         console.log('req.params.id: ', req.params.id);
@@ -2340,6 +2342,8 @@ exports.bulkDeleteLeads = async (req, res) => {
                 msg: 'Unauthorized: Only superadmin can delete leads',
             });
         }
+
+        if (!(await assertDeleteAllPassword(req, res, 'Enter your password to delete the selected leads'))) return;
 
         const { leadIds } = req.body;
         console.log('req.body: ', req.body);
@@ -2408,7 +2412,7 @@ exports.deleteAllLeads = async (req, res) => {
             });
         }
 
-        if (!(await assertDeleteAllPassword(req, res))) return;
+        if (!(await assertDeleteAllPassword(req, res, 'Enter your password to delete all leads'))) return;
 
         const Lead = await getLeadModel();
         
@@ -3942,7 +3946,7 @@ exports.hardDeleteAllLeads = async (req, res) => {
             });
         }
 
-        if (!(await assertDeleteAllPassword(req, res))) return;
+        if (!(await assertDeleteAllPassword(req, res, 'Enter your password to empty the recycle bin'))) return;
 
         const Lead = await getLeadModel();
         

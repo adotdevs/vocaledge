@@ -3351,14 +3351,20 @@ const LeadsPage = () => {
     };
 
     const handleDeleteConfirm = async () => {
+        if (!deleteAllPassword.trim()) {
+            toast.error('Enter your password to delete leads');
+            return;
+        }
+        let succeeded = false;
         try {
             setDeleting(true);
             let response;
 
             switch (deleteType) {
                 case 'single':
-                    response = await deleteLeadApi(selectedLead._id);
+                    response = await deleteLeadApi(selectedLead._id, deleteAllPassword);
                     if (response.success) {
+                        succeeded = true;
                         toast.success(response.msg || 'Lead deleted successfully');
                         fetchLeads(pagination.currentPage);
                     } else {
@@ -3367,8 +3373,9 @@ const LeadsPage = () => {
                     break;
 
                 case 'bulk':
-                    response = await deleteLeadsBulkApi(Array.from(selectedLeads));
+                    response = await deleteLeadsBulkApi(Array.from(selectedLeads), deleteAllPassword);
                     if (response.success) {
+                        succeeded = true;
                         toast.success(response.msg || 'Leads deleted successfully');
                         setSelectedLeads(new Set());
                         setAllFilteredSelected(false);
@@ -3379,11 +3386,6 @@ const LeadsPage = () => {
                     break;
 
                 case 'all':
-                    if (!deleteAllPassword.trim()) {
-                        toast.error('Enter your password to delete all leads');
-                        setDeleting(false);
-                        return;
-                    }
                     // Use progress tracking for delete all
                     setDeleteProgress({
                         total: 0,
@@ -3451,9 +3453,12 @@ const LeadsPage = () => {
         } finally {
             if (deleteType !== 'all') {
                 setDeleting(false);
-                setDeleteConfirmOpen(false);
-                setSelectedLead(null);
-                setDeleteType('');
+                if (succeeded) {
+                    setDeleteConfirmOpen(false);
+                    setDeleteAllPassword('');
+                    setSelectedLead(null);
+                    setDeleteType('');
+                }
             }
         }
     };
@@ -5819,23 +5824,6 @@ const LeadsPage = () => {
                                     <Typography variant="body2" color="error" sx={{ mt: 2, fontWeight: 'bold' }}>
                                         This action will move all leads to the recycle bin as one snapshot you can restore together.
                                     </Typography>
-                                    <TextField
-                                        margin="normal"
-                                        fullWidth
-                                        type="password"
-                                        label="Your password"
-                                        name="delete-all-leads-confirm"
-                                        autoComplete="new-password"
-                                        inputProps={{ autoComplete: "new-password", "data-1p-ignore": "true", "data-lpignore": "true" }}
-                                        value={deleteAllPassword}
-                                        onChange={(e) => setDeleteAllPassword(e.target.value)}
-                                        onKeyDown={(e) => {
-                                            if (e.key === 'Enter' && deleteAllPassword.trim() && !deleting) {
-                                                handleDeleteConfirm();
-                                            }
-                                        }}
-                                        helperText="Enter the password for the account you are logged in with."
-                                    />
                                 </>
                             )}
                             {deleteType !== 'all' && (
@@ -5843,6 +5831,23 @@ const LeadsPage = () => {
                                     This will move the lead(s) to the recycle bin as one snapshot you can restore together.
                                 </Typography>
                             )}
+                            <TextField
+                                margin="normal"
+                                fullWidth
+                                type="password"
+                                label="Your password"
+                                name="delete-leads-confirm"
+                                autoComplete="new-password"
+                                inputProps={{ autoComplete: "new-password", "data-1p-ignore": "true", "data-lpignore": "true" }}
+                                value={deleteAllPassword}
+                                onChange={(e) => setDeleteAllPassword(e.target.value)}
+                                onKeyDown={(e) => {
+                                    if (e.key === 'Enter' && deleteAllPassword.trim() && !deleting) {
+                                        handleDeleteConfirm();
+                                    }
+                                }}
+                                helperText="Enter the password for the account you are logged in with."
+                            />
                         </>
                     ) : (
                         <Box sx={{ width: '100%', py: 2 }}>
@@ -5881,7 +5886,7 @@ const LeadsPage = () => {
                             variant="contained"
                             color="error"
                             onClick={handleDeleteConfirm}
-                            disabled={deleting || (deleteType === 'all' && !deleteAllPassword.trim())}
+                            disabled={deleting || !deleteAllPassword.trim()}
                             startIcon={deleting ? <CircularProgress size={20} /> : <Delete />}
                         >
                             {deleting ? 'Starting...' : 'Delete'}
