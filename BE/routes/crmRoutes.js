@@ -3,7 +3,7 @@ let express = require("express");
 const { authorizedRoles, isAuthorizedUser, checkCrmAccess, requireSuperAdmin, requireCrmPermission } = require("../middlewares/auth");
 
 const singleUpload = require("../middlewares/multer");
-const { uploadCSV, loginCRM, toggleAgentCrm2Fa, getLeads, exportLeads, createLead, importUsersAsLeads, deleteLead, deleteAllLeads, bulkDeleteLeads, editLead, assignLeadsToAgent, bulkUpdateLeadStatus, getDeletedLeads, restoreLead, hardDeleteLead, bulkRestoreLeads, bulkHardDeleteLeads, restoreAllLeads, hardDeleteAllLeads, createPublicLead, listLeadUploads, getLeadUpload, acceptLeadUploadDuplicates, declineLeadUploadDuplicates, mergeLeadUploadDuplicate, clearLeadUploadDetails, deleteLeadUpload, leadListStatistics, getLeadAgentMatrix, getLeadViewColumns, updateLeadViewColumns, getLeadAutomation, updateLeadAutomation, updateLeadAutomationAdmin, createLeadAutomationRule, updateLeadAutomationRule, toggleLeadAutomationRule, duplicateLeadAutomationRule, deleteLeadAutomationRule, runLeadAutomationRuleNow, getLeadAutomationLogs, clearLeadAutomationLogs, listLeadShortageAlerts, ignoreLeadShortageAlert, removeLeadBrand } = require("../controllers/crmController");
+const { uploadCSV, loginCRM, toggleAgentCrm2Fa, getLeads, exportLeads, createLead, importUsersAsLeads, deleteLead, deleteAllLeads, bulkDeleteLeads, editLead, assignLeadsToAgent, bulkUpdateLeadStatus, getDeletedLeads, restoreLead, hardDeleteLead, bulkRestoreLeads, bulkHardDeleteLeads, restoreAllLeads, hardDeleteAllLeads, listDeletionSnapshots, restoreDeletionSnapshot, createPublicLead, listLeadUploads, getLeadUpload, acceptLeadUploadDuplicates, declineLeadUploadDuplicates, mergeLeadUploadDuplicate, clearLeadUploadDetails, deleteLeadUpload, leadListStatistics, getLeadAgentMatrix, getLeadViewColumns, updateLeadViewColumns, getLeadAutomation, updateLeadAutomation, updateLeadAutomationAdmin, createLeadAutomationRule, updateLeadAutomationRule, toggleLeadAutomationRule, duplicateLeadAutomationRule, deleteLeadAutomationRule, runLeadAutomationRuleNow, getLeadAutomationLogs, clearLeadAutomationLogs, listLeadShortageAlerts, ignoreLeadShortageAlert, removeLeadBrand } = require("../controllers/crmController");
 const { getReversalStatuses, previewReversal, applyReversal, listReversals, sendBackSelected } = require("../controllers/assignmentReversalController");
 const { activateLead, bulkActivateLeads: bulkActivateLeadsOld, getActivationProgress, getFailedEmails, resendFailedEmails, deleteFailedEmails } = require("../controllers/activateLeads");
 const { bulkActivateLeads, getEmailQueueStatus, processEmailQueueNow, clearEmailQueue } = require("../controllers/activateLeadsNew");
@@ -261,6 +261,10 @@ router.route('/crm/bulkUpdateLeadStatus').post(isAuthorizedUser,
 router.route('/exportLeads').get(isAuthorizedUser,
     authorizedRoles("superadmin", "admin", "subadmin"), checkCrmAccess, exportLeads);
 // recycle bin
+router.route('/crm/recycle/snapshots').get(isAuthorizedUser,
+    authorizedRoles("superadmin"), checkCrmAccess, listDeletionSnapshots);
+router.route('/crm/recycle/snapshots/:id/restore').post(isAuthorizedUser,
+    authorizedRoles("superadmin"), checkCrmAccess, restoreDeletionSnapshot);
 router.route('/crm/recycle/list').get(isAuthorizedUser,
     authorizedRoles("superadmin"), checkCrmAccess, getDeletedLeads);
 router.route('/crm/recycle/restore/:id').patch(isAuthorizedUser,

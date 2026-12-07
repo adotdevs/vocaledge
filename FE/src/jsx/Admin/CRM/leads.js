@@ -2135,6 +2135,7 @@ const LeadsPage = () => {
         isProcessing: false,
         msg: ''
     });
+    const [deleteAllPassword, setDeleteAllPassword] = useState('');
 
     // Call progress dialog (live status)
     const [callProgressOpen, setCallProgressOpen] = useState(false);
@@ -3345,6 +3346,7 @@ const LeadsPage = () => {
         }
         setDeleteType(type);
         setSelectedLead(lead);
+        setDeleteAllPassword('');
         setDeleteConfirmOpen(true);
     };
 
@@ -3377,6 +3379,11 @@ const LeadsPage = () => {
                     break;
 
                 case 'all':
+                    if (!deleteAllPassword.trim()) {
+                        toast.error('Enter your password to delete all leads');
+                        setDeleting(false);
+                        return;
+                    }
                     // Use progress tracking for delete all
                     setDeleteProgress({
                         total: 0,
@@ -3412,6 +3419,7 @@ const LeadsPage = () => {
                                 msg: progressData.msg || 'Deletion complete!'
                             });
                             toast.success(progressData.msg || 'All leads deleted successfully');
+                            setDeleteAllPassword('');
                             setTimeout(() => {
                                 fetchLeads(1); // Reset to page 1
                                 setDeleteConfirmOpen(false);
@@ -3425,7 +3433,7 @@ const LeadsPage = () => {
                                 isProcessing: false
                             });
                         }
-                    });
+                    }, deleteAllPassword);
                     return; // Exit early for 'all' type to handle in progress callback
 
                 default:
@@ -3433,8 +3441,9 @@ const LeadsPage = () => {
             }
 
         } catch (error) {
-            toast.error('Error deleting leads');
+            toast.error(error?.message || 'Error deleting leads');
             console.error('Delete leads error:', error);
+            setDeleting(false);
             setDeleteProgress({
                 ...deleteProgress,
                 isProcessing: false
@@ -5775,7 +5784,11 @@ const LeadsPage = () => {
             {/* Delete Confirmation Dialog */}
             <Dialog
                 open={deleteConfirmOpen}
-                onClose={() => !deleteProgress.isProcessing && setDeleteConfirmOpen(false)}
+                onClose={() => {
+                    if (deleteProgress.isProcessing) return;
+                    setDeleteConfirmOpen(false);
+                    setDeleteAllPassword('');
+                }}
                 fullWidth
                 maxWidth="sm"
             >
@@ -5788,23 +5801,46 @@ const LeadsPage = () => {
                 <DialogContent sx={{ px: { xs: 2, sm: 3 } }}>
                     {!deleteProgress.isProcessing ? (
                         <>
-                            <Typography>
-                                {deleteType === 'single' && `Are you sure you want to delete ${selectedLead?.firstName} ${selectedLead?.lastName}?`}
-                                {deleteType === 'bulk' && `Are you sure you want to delete ${selectedLeads.size} selected leads?`}
-                                {deleteType === 'all' && (
-                                    <>
-                                        <Typography variant="body1" gutterBottom>
-                                            Are you sure you want to delete <strong>ALL {pagination.totalFiltered} leads</strong>?
-                                        </Typography>
-                                        <Typography variant="body2" color="error" sx={{ mt: 2, fontWeight: 'bold' }}>
-                                            ⚠️ This action will move all leads to the recycle bin.
-                                        </Typography>
-                                    </>
-                                )}
-                            </Typography>
+                            {deleteType === 'single' && (
+                                <Typography>
+                                    Are you sure you want to delete {selectedLead?.firstName} {selectedLead?.lastName}?
+                                </Typography>
+                            )}
+                            {deleteType === 'bulk' && (
+                                <Typography>
+                                    Are you sure you want to delete {selectedLeads.size} selected leads?
+                                </Typography>
+                            )}
+                            {deleteType === 'all' && (
+                                <>
+                                    <Typography variant="body1" gutterBottom>
+                                        Are you sure you want to delete <strong>ALL {pagination.totalFiltered} leads</strong>?
+                                    </Typography>
+                                    <Typography variant="body2" color="error" sx={{ mt: 2, fontWeight: 'bold' }}>
+                                        This action will move all leads to the recycle bin as one snapshot you can restore together.
+                                    </Typography>
+                                    <TextField
+                                        margin="normal"
+                                        fullWidth
+                                        type="password"
+                                        label="Your password"
+                                        name="delete-all-leads-confirm"
+                                        autoComplete="new-password"
+                                        inputProps={{ autoComplete: "new-password", "data-1p-ignore": "true", "data-lpignore": "true" }}
+                                        value={deleteAllPassword}
+                                        onChange={(e) => setDeleteAllPassword(e.target.value)}
+                                        onKeyDown={(e) => {
+                                            if (e.key === 'Enter' && deleteAllPassword.trim() && !deleting) {
+                                                handleDeleteConfirm();
+                                            }
+                                        }}
+                                        helperText="Enter the password for the account you are logged in with."
+                                    />
+                                </>
+                            )}
                             {deleteType !== 'all' && (
                                 <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-                                    This will move the lead(s) to the recycle bin.
+                                    This will move the lead(s) to the recycle bin as one snapshot you can restore together.
                                 </Typography>
                             )}
                         </>
@@ -5831,7 +5867,13 @@ const LeadsPage = () => {
                     )}
                 </DialogContent>
                 <DialogActions>
-                    <Button onClick={() => setDeleteConfirmOpen(false)} disabled={deleteProgress.isProcessing}>
+                    <Button
+                        onClick={() => {
+                            setDeleteConfirmOpen(false);
+                            setDeleteAllPassword('');
+                        }}
+                        disabled={deleteProgress.isProcessing}
+                    >
                         {deleteProgress.isProcessing ? 'Processing...' : 'Cancel'}
                     </Button>
                     {!deleteProgress.isProcessing && (
@@ -5839,7 +5881,7 @@ const LeadsPage = () => {
                             variant="contained"
                             color="error"
                             onClick={handleDeleteConfirm}
-                            disabled={deleting}
+                            disabled={deleting || (deleteType === 'all' && !deleteAllPassword.trim())}
                             startIcon={deleting ? <CircularProgress size={20} /> : <Delete />}
                         >
                             {deleting ? 'Starting...' : 'Delete'}

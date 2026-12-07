@@ -436,19 +436,29 @@ export const deleteLeadApi = (leadId) => {
 export const deleteLeadsBulkApi = (leadIds) => {
   return postApi(`/crm/bulkDeleteLeads`, { leadIds });
 };
-export const deleteAllLeadsApi = () => {
-  return deleteApi(`/crm/deleteAllLeads`);
+const readDeleteAllError = async (response, fallback) => {
+  try {
+    const data = await response.json();
+    return data?.msg || data?.message || fallback;
+  } catch {
+    return fallback;
+  }
+};
+
+export const deleteAllLeadsApi = (password) => {
+  return deleteApi(`/crm/deleteAllLeads`, { data: { password } });
 };
 // Delete all leads with progress tracking (SSE)
-export const deleteAllLeadsApiWithProgress = async (onProgress) => {
+export const deleteAllLeadsApiWithProgress = async (onProgress, password) => {
   try {
     const response = await fetch(`${baseUrl}/crm/deleteAllLeads?enableProgress=true`, {
       method: 'DELETE',
       ...getFetchAuthOptions({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ password }),
     });
 
     if (!response.ok) {
-      throw new Error('Delete failed');
+      throw new Error(await readDeleteAllError(response, 'Delete failed'));
     }
 
     const reader = response.body.getReader();
@@ -619,6 +629,43 @@ export const listDeletedLeadsApi = (params) => {
   const queryString = new URLSearchParams(params).toString();
   return getApi(`/crm/recycle/list?${queryString}`);
 };
+export const listDeletionSnapshotsApi = () => getApi(`/crm/recycle/snapshots`);
+export const restoreDeletionSnapshotApiWithProgress = async (snapshotId, onProgress) => {
+  try {
+    const response = await fetch(`${baseUrl}/crm/recycle/snapshots/${snapshotId}/restore`, {
+      method: 'POST',
+      ...getFetchAuthOptions({ 'Content-Type': 'application/json' }),
+    });
+
+    if (!response.ok) {
+      throw new Error('Restore failed');
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop();
+
+      for (const line of lines) {
+        if (!line.startsWith('data: ')) continue;
+        const eventData = JSON.parse(line.substring(6));
+        if (onProgress) onProgress(eventData);
+        if (eventData.type === 'complete') return eventData;
+        if (eventData.type === 'error') throw new Error(eventData.message || 'Failed to restore this deletion');
+      }
+    }
+  } catch (error) {
+    console.error('Error restoring deletion snapshot:', error);
+    throw error;
+  }
+};
 export const restoreLeadApi = (leadId) => {
   return patchApi(`/crm/recycle/restore/${leadId}`);
 };
@@ -685,15 +732,16 @@ export const restoreAllLeadsApiWithProgress = async (onProgress) => {
 };
 
 // Delete all leads with progress tracking (SSE)
-export const hardDeleteAllLeadsApiWithProgress = async (onProgress) => {
+export const hardDeleteAllLeadsApiWithProgress = async (onProgress, password) => {
   try {
     const response = await fetch(`${baseUrl}/crm/recycle/hardDeleteAll`, {
       method: 'DELETE',
       ...getFetchAuthOptions({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ password }),
     });
 
     if (!response.ok) {
-      throw new Error('Delete failed');
+      throw new Error(await readDeleteAllError(response, 'Delete failed'));
     }
 
     const reader = response.body.getReader();
@@ -740,8 +788,8 @@ export const hardDeleteAllLeadsApiWithProgress = async (onProgress) => {
 export const restoreAllLeadsApi = () => {
   return postApi(`/crm/recycle/restoreAll`);
 };
-export const hardDeleteAllLeadsApi = () => {
-  return deleteApi(`/crm/recycle/hardDeleteAll`);
+export const hardDeleteAllLeadsApi = (password) => {
+  return deleteApi(`/crm/recycle/hardDeleteAll`, { data: { password } });
 };
 
 // Activate lead(s) to convert them into users

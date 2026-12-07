@@ -33,6 +33,8 @@ import { useAuthUser } from "react-auth-kit";
 import { useNavigate } from "react-router-dom";
 import {
     listDeletedLeadsApi,
+    listDeletionSnapshotsApi,
+    restoreDeletionSnapshotApiWithProgress,
     bulkRestoreLeadsApi,
     bulkHardDeleteLeadsApi,
     restoreLeadApi,
@@ -71,6 +73,17 @@ const RecycleBin = () => {
     const [deletingAll, setDeletingAll] = useState(false);
     const [confirmRestoreAllOpen, setConfirmRestoreAllOpen] = useState(false);
     const [confirmDeleteAllOpen, setConfirmDeleteAllOpen] = useState(false);
+    const [snapshots, setSnapshots] = useState([]);
+    const [confirmSnapshot, setConfirmSnapshot] = useState(null);
+    const [restoringSnapshot, setRestoringSnapshot] = useState(false);
+    const [snapshotProgress, setSnapshotProgress] = useState({
+        total: 0,
+        restored: 0,
+        percentage: 0,
+        isProcessing: false,
+        msg: ''
+    });
+    const [deleteAllPassword, setDeleteAllPassword] = useState('');
     const [restoreProgress, setRestoreProgress] = useState({
         total: 0,
         restored: 0,
@@ -115,8 +128,18 @@ const RecycleBin = () => {
         }
     };
 
+    const fetchSnapshots = async () => {
+        try {
+            const res = await listDeletionSnapshotsApi();
+            setSnapshots(res?.success ? (res.data || []) : []);
+        } catch (e) {
+            setSnapshots([]);
+        }
+    };
+
     useEffect(() => {
         fetchDeleted(1);
+        fetchSnapshots();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
@@ -166,6 +189,7 @@ const RecycleBin = () => {
             const res = await bulkRestoreLeadsApi(Array.from(selected));
             toast.success(res?.msg || 'Selected leads restored');
             fetchDeleted(pagination.currentPage);
+            fetchSnapshots();
         } catch (e) {
             toast.error('Failed to restore selected leads');
         } finally {
@@ -180,6 +204,7 @@ const RecycleBin = () => {
             const res = await bulkHardDeleteLeadsApi(Array.from(selected));
             toast.success(res?.msg || 'Selected leads permanently deleted');
             fetchDeleted(pagination.currentPage);
+            fetchSnapshots();
         } catch (e) {
             toast.error('Failed to delete selected leads');
         } finally {
@@ -193,6 +218,7 @@ const RecycleBin = () => {
             const res = await restoreLeadApi(id);
             toast.success(res?.msg || 'Lead restored');
             fetchDeleted(pagination.currentPage);
+            fetchSnapshots();
         } catch (e) {
             toast.error('Failed to restore lead');
         } finally {
@@ -206,6 +232,7 @@ const RecycleBin = () => {
             const res = await hardDeleteLeadApi(id);
             toast.success(res?.msg || 'Lead permanently deleted');
             fetchDeleted(pagination.currentPage);
+            fetchSnapshots();
         } catch (e) {
             toast.error('Failed to delete lead');
         } finally {
@@ -253,6 +280,7 @@ const RecycleBin = () => {
                     setTimeout(() => {
                         setConfirmRestoreAllOpen(false);
                         fetchDeleted(1);
+                        fetchSnapshots();
                     }, 1000);
                 } else if (progressData.type === 'error') {
                     toast.error(progressData.message || 'Failed to restore leads');
@@ -275,6 +303,10 @@ const RecycleBin = () => {
     };
 
     const deleteAll = async () => {
+        if (!deleteAllPassword.trim()) {
+            toast.error('Enter your password to delete all leads');
+            return;
+        }
         try {
             setDeletingAll(true);
             setDeleteProgress({
@@ -311,9 +343,11 @@ const RecycleBin = () => {
                         msg: progressData.msg || 'Deletion complete!'
                     });
                     toast.success(progressData.msg || 'All leads permanently deleted');
+                    setDeleteAllPassword('');
                     setTimeout(() => {
                         setConfirmDeleteAllOpen(false);
                         fetchDeleted(1);
+                        fetchSnapshots();
                     }, 1000);
                 } else if (progressData.type === 'error') {
                     toast.error(progressData.message || 'Failed to delete leads');
@@ -322,7 +356,7 @@ const RecycleBin = () => {
                         isProcessing: false
                     });
                 }
-            });
+            }, deleteAllPassword);
         } catch (e) {
             console.error('Delete all error:', e);
             toast.error(e.message || 'Failed to permanently delete all leads');
@@ -332,6 +366,54 @@ const RecycleBin = () => {
             });
         } finally {
             setDeletingAll(false);
+        }
+    };
+
+    const restoreSnapshot = async () => {
+        if (!confirmSnapshot?._id) return;
+        try {
+            setRestoringSnapshot(true);
+            setSnapshotProgress({
+                total: confirmSnapshot.remainingCount || 0,
+                restored: 0,
+                percentage: 0,
+                isProcessing: true,
+                msg: 'Starting restore...'
+            });
+
+            await restoreDeletionSnapshotApiWithProgress(confirmSnapshot._id, (progressData) => {
+                if (progressData.type === 'start' || progressData.type === 'progress') {
+                    setSnapshotProgress({
+                        total: progressData.total,
+                        restored: progressData.restored || 0,
+                        percentage: progressData.percentage || 0,
+                        isProcessing: true,
+                        msg: progressData.msg || 'Restoring...'
+                    });
+                } else if (progressData.type === 'complete') {
+                    setSnapshotProgress({
+                        total: progressData.total,
+                        restored: progressData.restored,
+                        percentage: 100,
+                        isProcessing: false,
+                        msg: progressData.msg || 'Restore complete!'
+                    });
+                    toast.success(progressData.msg || 'Deletion restored');
+                    setTimeout(() => {
+                        setConfirmSnapshot(null);
+                        fetchDeleted(1);
+                        fetchSnapshots();
+                    }, 800);
+                } else if (progressData.type === 'error') {
+                    toast.error(progressData.message || 'Failed to restore this deletion');
+                    setSnapshotProgress((prev) => ({ ...prev, isProcessing: false }));
+                }
+            });
+        } catch (e) {
+            toast.error(e.message || 'Failed to restore this deletion');
+            setSnapshotProgress((prev) => ({ ...prev, isProcessing: false }));
+        } finally {
+            setRestoringSnapshot(false);
         }
     };
 
@@ -377,7 +459,7 @@ const RecycleBin = () => {
                             </IconButton>
                             <Box>
                                 <Typography variant="h5" fontWeight="bold" color="text.primary">Recycle Bin</Typography>
-                                <Typography variant="body2" color="text.secondary">Deleted leads are kept for 30 days</Typography>
+                                <Typography variant="body2" color="text.secondary">Deleted leads are kept for 30 days. Each deletion is one snapshot.</Typography>
                             </Box>
                         </Box>
                         <Box sx={{ display: "flex", alignItems: "center" }}>
@@ -430,7 +512,10 @@ const RecycleBin = () => {
                                     variant="outlined"
                                     color="error"
                                     startIcon={<DeleteSweep />}
-                                    onClick={() => setConfirmDeleteAllOpen(true)}
+                                    onClick={() => {
+                                        setDeleteAllPassword('');
+                                        setConfirmDeleteAllOpen(true);
+                                    }}
                                     disabled={deletingAll || loading}
                                     size="small"
                                     sx={{ 
@@ -443,6 +528,64 @@ const RecycleBin = () => {
                             </Box>
                         )}
                     </Box>
+
+                    {snapshots.length > 0 && (
+                        <Card elevation={2} sx={{ mb: 3, borderRadius: 3 }}>
+                            <CardContent>
+                                <Typography variant="h6" fontWeight="bold">Deletion snapshots</Typography>
+                                <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                                    Restore one deletion at a time. Every lead from that delete comes back together.
+                                </Typography>
+                                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, maxHeight: 360, overflow: 'auto' }}>
+                                    {snapshots.map((snapshot) => {
+                                        const partial = snapshot.leadCount > snapshot.remainingCount;
+                                        return (
+                                            <Box
+                                                key={snapshot._id}
+                                                sx={{
+                                                    display: 'flex',
+                                                    justifyContent: 'space-between',
+                                                    alignItems: { xs: 'flex-start', sm: 'center' },
+                                                    flexDirection: { xs: 'column', sm: 'row' },
+                                                    gap: 1.5,
+                                                    p: 1.5,
+                                                    border: 1,
+                                                    borderColor: 'divider',
+                                                    borderRadius: 2,
+                                                }}
+                                            >
+                                                <Box>
+                                                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                                                        <Typography fontWeight="bold">{snapshot.label}</Typography>
+                                                        <Chip size="small" color="warning" label={`${snapshot.remainingCount.toLocaleString()} in bin`} />
+                                                    </Box>
+                                                    <Typography variant="body2" color="text.secondary">
+                                                        {formatDeletedAt(snapshot.deletedAt)}
+                                                        {partial ? ` · ${snapshot.remainingCount.toLocaleString()} of ${snapshot.leadCount.toLocaleString()} still in the bin` : ` · ${snapshot.leadCount.toLocaleString()} lead(s)`}
+                                                        {snapshot.deletedBy ? ` · Deleted by ${snapshot.deletedBy}` : ''}
+                                                    </Typography>
+                                                </Box>
+                                                <Button
+                                                    variant="contained"
+                                                    color="success"
+                                                    size="small"
+                                                    startIcon={<RestoreFromTrash />}
+                                                    onClick={() => {
+                                                        setSnapshotProgress({ total: 0, restored: 0, percentage: 0, isProcessing: false, msg: '' });
+                                                        setConfirmSnapshot(snapshot);
+                                                    }}
+                                                    disabled={restoringSnapshot || restoringAll || deletingAll}
+                                                    sx={{ flexShrink: 0 }}
+                                                >
+                                                    Restore batch
+                                                </Button>
+                                            </Box>
+                                        );
+                                    })}
+                                </Box>
+                            </CardContent>
+                        </Card>
+                    )}
 
                     <Card elevation={2} sx={{ mb: 3, borderRadius: 3 }}>
                         <CardContent>
@@ -657,6 +800,72 @@ const RecycleBin = () => {
                 </Box>
             </Box>
 
+            <Dialog
+                open={Boolean(confirmSnapshot)}
+                onClose={() => !snapshotProgress.isProcessing && setConfirmSnapshot(null)}
+                maxWidth="sm"
+                fullWidth
+            >
+                <DialogTitle>
+                    <Box display="flex" alignItems="center" gap={1}>
+                        <RestoreFromTrash color="success" />
+                        <Typography variant="h6">Restore this deletion?</Typography>
+                    </Box>
+                </DialogTitle>
+                <DialogContent>
+                    {!snapshotProgress.isProcessing ? (
+                        <>
+                            <Typography variant="body1" fontWeight="bold" gutterBottom>
+                                {confirmSnapshot?.label}
+                            </Typography>
+                            <Typography variant="body1">
+                                Restore <strong>{(confirmSnapshot?.remainingCount || 0).toLocaleString()} lead(s)</strong>
+                                {confirmSnapshot?.deletedAt ? ` deleted on ${formatDeletedAt(confirmSnapshot.deletedAt)}` : ''}.
+                            </Typography>
+                            <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
+                                These leads go back to the active list together. Only this snapshot is restored.
+                            </Typography>
+                        </>
+                    ) : (
+                        <Box sx={{ width: '100%', py: 2 }}>
+                            <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 1 }}>
+                                <Typography variant="body2" color="text.secondary">
+                                    {snapshotProgress.msg}
+                                </Typography>
+                                <Typography variant="body2" fontWeight="bold" color="success.main">
+                                    {snapshotProgress.percentage}%
+                                </Typography>
+                            </Box>
+                            <LinearProgress
+                                variant="determinate"
+                                value={snapshotProgress.percentage}
+                                color="success"
+                                sx={{ height: 8, borderRadius: 4 }}
+                            />
+                            <Typography variant="caption" color="text.secondary" sx={{ mt: 1, display: 'block' }}>
+                                Restored {snapshotProgress.restored.toLocaleString()} of {snapshotProgress.total.toLocaleString()} leads
+                            </Typography>
+                        </Box>
+                    )}
+                </DialogContent>
+                <DialogActions>
+                    <Button onClick={() => setConfirmSnapshot(null)} disabled={snapshotProgress.isProcessing}>
+                        {snapshotProgress.isProcessing ? 'Processing...' : 'Cancel'}
+                    </Button>
+                    {!snapshotProgress.isProcessing && (
+                        <Button
+                            variant="contained"
+                            color="success"
+                            onClick={restoreSnapshot}
+                            disabled={restoringSnapshot}
+                            startIcon={restoringSnapshot ? <CircularProgress size={20} /> : <RestoreFromTrash />}
+                        >
+                            {restoringSnapshot ? 'Starting...' : 'Restore batch'}
+                        </Button>
+                    )}
+                </DialogActions>
+            </Dialog>
+
             {/* Restore All Confirmation Dialog */}
             <Dialog
                 open={confirmRestoreAllOpen}
@@ -723,7 +932,11 @@ const RecycleBin = () => {
             {/* Delete All Confirmation Dialog */}
             <Dialog
                 open={confirmDeleteAllOpen}
-                onClose={() => !deleteProgress.isProcessing && setConfirmDeleteAllOpen(false)}
+                onClose={() => {
+                    if (deleteProgress.isProcessing) return;
+                    setConfirmDeleteAllOpen(false);
+                    setDeleteAllPassword('');
+                }}
                 maxWidth="sm"
                 fullWidth
             >
@@ -740,8 +953,25 @@ const RecycleBin = () => {
                                 Are you sure you want to <strong>permanently delete all {pagination.totalFiltered} lead(s)</strong> from the recycle bin?
                             </Typography>
                             <Typography variant="body2" color="error" sx={{ mt: 2, fontWeight: 'bold' }}>
-                                ⚠️ This action cannot be undone! All leads will be permanently removed from the database.
+                                This action cannot be undone. All leads will be permanently removed from the database.
                             </Typography>
+                            <TextField
+                                margin="normal"
+                                fullWidth
+                                type="password"
+                                label="Your password"
+                                name="empty-recycle-bin-confirm"
+                                autoComplete="new-password"
+                                inputProps={{ autoComplete: "new-password", "data-1p-ignore": "true", "data-lpignore": "true" }}
+                                value={deleteAllPassword}
+                                onChange={(e) => setDeleteAllPassword(e.target.value)}
+                                onKeyDown={(e) => {
+                                    if (e.key === 'Enter' && deleteAllPassword.trim() && !deletingAll) {
+                                        deleteAll();
+                                    }
+                                }}
+                                helperText="Enter the password for the account you are logged in with."
+                            />
                         </>
                     ) : (
                         <Box sx={{ width: '100%', py: 2 }}>
@@ -766,7 +996,13 @@ const RecycleBin = () => {
                     )}
                 </DialogContent>
                 <DialogActions>
-                    <Button onClick={() => setConfirmDeleteAllOpen(false)} disabled={deleteProgress.isProcessing}>
+                    <Button
+                        onClick={() => {
+                            setConfirmDeleteAllOpen(false);
+                            setDeleteAllPassword('');
+                        }}
+                        disabled={deleteProgress.isProcessing}
+                    >
                         {deleteProgress.isProcessing ? 'Processing...' : 'Cancel'}
                     </Button>
                     {!deleteProgress.isProcessing && (
@@ -774,7 +1010,7 @@ const RecycleBin = () => {
                             variant="contained" 
                             color="error" 
                             onClick={deleteAll} 
-                            disabled={deletingAll}
+                            disabled={deletingAll || !deleteAllPassword.trim()}
                             startIcon={deletingAll ? <CircularProgress size={20} /> : <DeleteSweep />}
                         >
                             {deletingAll ? 'Starting...' : 'Empty Bin'}

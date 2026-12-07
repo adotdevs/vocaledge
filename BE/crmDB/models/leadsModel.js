@@ -32,6 +32,7 @@ const leadSchema = new mongoose.Schema({
   callHistory: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Call' }],
   isDeleted: { type: Boolean, default: false },
   deletedAt: { type: Date, default: null },
+  deletionSnapshotId: { type: mongoose.Schema.Types.ObjectId, default: null },
   uploadBatchId: { type: mongoose.Schema.Types.ObjectId, default: null },
   customerAge: { type: Number, default: null },
   amountLost: { type: Number, default: null },
@@ -73,6 +74,7 @@ leadSchema.index({ isDeleted: 1, status: 1, createdAt: -1 });
 leadSchema.index({ isDeleted: 1, status: 1, agent: 1 });
 leadSchema.index({ source: 1 }); // For filtering public form leads (e.g. takebackanalytics)
 leadSchema.index({ uploadBatchId: 1, isDeleted: 1 });
+leadSchema.index({ deletionSnapshotId: 1, isDeleted: 1 });
 leadSchema.index(
   { leadNumber: 1 },
   { unique: true, partialFilterExpression: { leadNumber: { $type: "number" } } }

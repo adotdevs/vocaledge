@@ -18,6 +18,29 @@ const { isNewStatus, refillOwners, refillAllEligibleAgents, listRequestCanRefill
 const { stampLeadNumbers } = require('../utils/leadNumber');
 const { MERGE_FIELDS, buildLeadMergePlan, findMergeConflicts, selectedMergeFields, valuesMatch } = require('../utils/leadMerge');
 const { clearLeadUploadDetailsDocument } = require('../utils/leadUploadRetention');
+const { createDeletionSnapshot, setSnapshotLeadCount, listOpenSnapshots, restoreSnapshotLeads } = require('../utils/leadDeletionSnapshot');
+
+const passwordsMatch = (stored, given) => {
+    const left = Buffer.from(String(stored ?? ''), 'utf8');
+    const right = Buffer.from(String(given ?? ''), 'utf8');
+    if (left.length !== right.length || left.length === 0) return false;
+    return crypto.timingSafeEqual(left, right);
+};
+
+// Delete-all must be confirmed with the signed-in superadmin's account password.
+const assertDeleteAllPassword = async (req, res) => {
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (!password.trim()) {
+        res.status(400).json({ success: false, msg: 'Enter your password to delete all leads' });
+        return false;
+    }
+    const account = await User.findById(req.user._id).select('password').lean();
+    if (!account || !passwordsMatch(account.password, password)) {
+        res.status(401).json({ success: false, msg: 'Incorrect password' });
+        return false;
+    }
+    return true;
+};
 
 const hidePrivateLeadFields = (lead, user) => {
   if (!lead) return lead;
@@ -2289,8 +2312,10 @@ exports.deleteLead = async (req, res) => {
         }
 
         const ownerId = isNewStatus(lead.status) ? lead.agent : null;
+        const snapshot = await createDeletionSnapshot({ kind: 'one', leadCount: 1, user: req.user });
         lead.isDeleted = true;
         lead.deletedAt = new Date();
+        lead.deletionSnapshotId = snapshot._id;
         await lead.save();
         if (ownerId) await refillOwners([ownerId], req.user);
 
@@ -2342,10 +2367,18 @@ exports.bulkDeleteLeads = async (req, res) => {
             .filter((lead) => isNewStatus(lead.status) && lead.agent)
             .map((lead) => lead.agent);
 
+        const snapshot = await createDeletionSnapshot({
+            kind: authorizedLeadIds.length === 1 ? 'one' : 'selected',
+            leadCount: authorizedLeadIds.length,
+            user: req.user,
+        });
         const result = await Lead.updateMany(
             { _id: { $in: authorizedLeadIds } },
-            { $set: { isDeleted: true, deletedAt: new Date() } }
+            { $set: { isDeleted: true, deletedAt: new Date(), deletionSnapshotId: snapshot._id } }
         );
+        if (result.modifiedCount !== authorizedLeadIds.length) {
+            await setSnapshotLeadCount(snapshot._id, result.modifiedCount);
+        }
         if (lostNewOwners.length) await refillOwners(lostNewOwners, req.user);
 
         res.status(200).json({
@@ -2374,6 +2407,8 @@ exports.deleteAllLeads = async (req, res) => {
                 msg: 'Unauthorized: Only superadmin can delete leads',
             });
         }
+
+        if (!(await assertDeleteAllPassword(req, res))) return;
 
         const Lead = await getLeadModel();
         
@@ -2414,6 +2449,9 @@ exports.deleteAllLeads = async (req, res) => {
                 msg: `Starting deletion of ${total} leads...`
             });
 
+            const deletedAt = new Date();
+            const snapshot = await createDeletionSnapshot({ kind: 'all', leadCount: total, user: req.user });
+
             // Process in batches for better performance
             const BATCH_SIZE = 5000; // Larger batch for soft deletes (faster than hard delete)
             let deletedCount = 0;
@@ -2433,10 +2471,10 @@ exports.deleteAllLeads = async (req, res) => {
 
                 const batchIds = batch.map(lead => lead._id);
 
-                // Soft delete this batch
+                // Soft delete this batch. One snapshot covers every batch of this delete.
                 const result = await Lead.updateMany(
                     { _id: { $in: batchIds }, isDeleted: false },
-                    { $set: { isDeleted: true, deletedAt: new Date() } }
+                    { $set: { isDeleted: true, deletedAt, deletionSnapshotId: snapshot._id } }
                 );
 
                 deletedCount += result.modifiedCount;
@@ -2458,6 +2496,8 @@ exports.deleteAllLeads = async (req, res) => {
                 }
             }
 
+            if (deletedCount !== total) await setSnapshotLeadCount(snapshot._id, deletedCount);
+
             // Send completion
             sendProgress({
                 type: 'complete',
@@ -2471,10 +2511,12 @@ exports.deleteAllLeads = async (req, res) => {
             res.end();
         } else {
             // Fallback: non-progress version for backward compatibility
+            const snapshot = await createDeletionSnapshot({ kind: 'all', leadCount: 0, user: req.user });
             const result = await Lead.updateMany(
                 query,
-                { $set: { isDeleted: true, deletedAt: new Date() } }
+                { $set: { isDeleted: true, deletedAt: new Date(), deletionSnapshotId: snapshot._id } }
             );
+            await setSnapshotLeadCount(snapshot._id, result.modifiedCount);
 
             res.status(200).json({
                 success: true,
@@ -3893,6 +3935,15 @@ exports.restoreAllLeads = async (req, res) => {
 // Permanently delete ALL leads from recycle bin with batch processing and progress tracking
 exports.hardDeleteAllLeads = async (req, res) => {
     try {
+        if (req.user?.role !== 'superadmin') {
+            return res.status(403).json({
+                success: false,
+                msg: 'Unauthorized: Only superadmin can empty the recycle bin',
+            });
+        }
+
+        if (!(await assertDeleteAllPassword(req, res))) return;
+
         const Lead = await getLeadModel();
         
         // Enable Server-Sent Events for progress tracking
@@ -3997,6 +4048,64 @@ exports.hardDeleteAllLeads = async (req, res) => {
                     error: err.message 
                 });
             }
+        }
+    }
+};
+
+exports.listDeletionSnapshots = async (req, res) => {
+    try {
+        const snapshots = await listOpenSnapshots();
+        res.status(200).json({ success: true, data: snapshots });
+    } catch (err) {
+        console.error('Error listing deletion snapshots:', err);
+        res.status(500).json({ success: false, message: 'Server Error', error: err.message });
+    }
+};
+
+exports.restoreDeletionSnapshot = async (req, res) => {
+    try {
+        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+            return res.status(404).json({ success: false, msg: 'Snapshot not found' });
+        }
+
+        res.setHeader('Content-Type', 'text/event-stream');
+        res.setHeader('Cache-Control', 'no-cache');
+        res.setHeader('Connection', 'keep-alive');
+        res.flushHeaders();
+
+        const sendProgress = (data) => {
+            res.write(`data: ${JSON.stringify(data)}\n\n`);
+        };
+
+        const result = await restoreSnapshotLeads(req.params.id, sendProgress);
+        sendProgress({
+            type: 'complete',
+            total: result.total,
+            restored: result.restored,
+            percentage: 100,
+            success: true,
+            msg: result.restored
+                ? `${result.restored} lead(s) restored from this deletion`
+                : 'No leads left in this snapshot',
+        });
+        res.end();
+    } catch (err) {
+        console.error('Error restoring deletion snapshot:', err);
+        if (!res.headersSent) {
+            return res.status(err.statusCode || 500).json({
+                success: false,
+                msg: err.statusCode === 404 ? 'Snapshot not found' : 'Server Error',
+                error: err.message,
+            });
+        }
+        try {
+            res.write(`data: ${JSON.stringify({
+                type: 'error',
+                message: err.message || 'Failed to restore this deletion',
+            })}\n\n`);
+            res.end();
+        } catch (writeErr) {
+            // The client already disconnected.
         }
     }
 };
