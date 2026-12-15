@@ -3843,8 +3843,6 @@ const LeadsPage = () => {
     // Clear all filters
     const handleClearFilters = () => {
         setTempSearch("");
-        setTempCountrySearch("");
-        setTempBrandSearch("");
         setFilters({
             search: "",
             status: "",
