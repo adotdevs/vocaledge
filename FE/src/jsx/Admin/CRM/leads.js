@@ -2023,6 +2023,7 @@ const LeadsPage = () => {
     const [statusTotal, setStatusTotal] = useState(0);
     const filtersRef = useRef(filters);
     filtersRef.current = filters;
+    const loadedOnceRef = useRef(false);
     const appliedRefillIds = useRef(new Set());
     const applyRefilledLeads = useCallback((rows) => {
         const incoming = Array.isArray(rows) ? rows : [];
@@ -2925,10 +2926,10 @@ const LeadsPage = () => {
 
     // OPTIMIZED: Fetch leads with filters and pagination - backend now handles callStatus filtering
     const fetchLeads = async (page = 1, limit = pagination.limit) => {
-        const showSpinner = leadsRef.current.length === 0;
+        const showSpinner = !loadedOnceRef.current && leadsRef.current.length === 0;
         try {
             if (showSpinner) setLoading(true);
-            else setRefreshing(true);
+            setRefreshing(true);
             loadingRef.current = true;
 
             const params = packLeadFilters({
@@ -3011,7 +3012,10 @@ const LeadsPage = () => {
                 setRefreshing(false);
             });
         } finally {
+            loadedOnceRef.current = true;
             loadingRef.current = false;
+            setLoading(false);
+            setRefreshing(false);
         }
     };
 
@@ -4448,14 +4452,31 @@ const LeadsPage = () => {
                     {/* Filters Card */}
                     <Card elevation={2} sx={{ mb: 3, borderRadius: 3 }}>
                         <CardContent>
-                            <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 3 }}>
+                            <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: refreshing ? 1.5 : 3 }}>
                                 <FilterList color="action" />
                                 <Typography variant="h6" fontWeight="bold">
                                     Filters & Search
                                 </Typography>
+                                {refreshing && (
+                                    <CircularProgress size={16} thickness={5} sx={{ ml: 0.5 }} />
+                                )}
                             </Box>
+                            {refreshing && (
+                                <LinearProgress sx={{ mb: 2, borderRadius: 1 }} />
+                            )}
                             <Grid container spacing={2}>
-                                <Grid item xs={12} sm={6} md={3}>
+                                <Grid item xs={12}>
+                                    <Box
+                                        sx={{
+                                            display: "grid",
+                                            gridTemplateColumns: {
+                                                xs: "1fr",
+                                                sm: "repeat(auto-fit, minmax(200px, 1fr))",
+                                            },
+                                            gap: 2,
+                                            alignItems: "end",
+                                        }}
+                                    >
                                     <TextField
                                         fullWidth
                                         size="small"
@@ -4471,8 +4492,6 @@ const LeadsPage = () => {
                                             ),
                                         }}
                                     />
-                                </Grid>
-                                <Grid item xs={12} sm={6} md={3}>
                                     <CrmMultiSelect
                                         label="Country"
                                         options={countryOptions}
@@ -4480,9 +4499,7 @@ const LeadsPage = () => {
                                         onChange={(next) => handleFilterChange("countrySearch", next.map(mapCountryOptionToFilter))}
                                         placeholder="All countries"
                                     />
-                                </Grid>
-                                {canViewLeadBrand && (
-                                <Grid item xs={12} sm={6} md={3}>
+                                    {canViewLeadBrand && (
                                     <CrmMultiSelect
                                         label="Brand"
                                         options={brandOptions}
@@ -4491,9 +4508,8 @@ const LeadsPage = () => {
                                         placeholder="All brands"
                                         onRemoveOption={isSuperAdmin ? setBrandToRemove : undefined}
                                     />
-                                </Grid>
-                                )}
-                                {(can('canAssignLeads') || authUser().user.role === 'manager') ? <Grid item xs={12} sm={6} md={3}>
+                                    )}
+                                    {(can('canAssignLeads') || authUser().user.role === 'manager') && (
                                     <CrmMultiSelect
                                         label="Agent"
                                         options={[
@@ -4507,8 +4523,7 @@ const LeadsPage = () => {
                                         onChange={(next) => handleFilterChange("agent", next)}
                                         placeholder="All agents"
                                     />
-                                </Grid> : ""}
-                                <Grid item xs={12} sm={6} md={3}>
+                                    )}
                                     <CrmMultiSelect
                                         label="Call status"
                                         options={CALL_STATUS_OPTIONS}
@@ -4516,6 +4531,7 @@ const LeadsPage = () => {
                                         onChange={(next) => handleFilterChange("callStatus", next)}
                                         placeholder="All call statuses"
                                     />
+                                    </Box>
                                 </Grid>
                                 <Grid item xs={12}>
                                     <Typography variant="body2" color="text.secondary" sx={{ mb: 1.25, display: 'block', fontWeight: 600 }}>
@@ -4757,7 +4773,6 @@ const LeadsPage = () => {
                         )}
 
                         <TableContainer sx={{ overflowX: 'auto', opacity: refreshing ? 0.72 : 1, transition: 'opacity 0.15s ease' }}>
-                            {refreshing && <LinearProgress />}
                             {loading ? (
                                 <Box sx={{ display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center", height: 400, gap: 2 }}>
                                     <CircularProgress />
