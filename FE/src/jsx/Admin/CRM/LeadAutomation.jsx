@@ -33,7 +33,6 @@ import {
   Tooltip,
   Typography,
 } from "@mui/material";
-import { useTheme } from "@mui/material/styles";
 import MenuIcon from "@mui/icons-material/Menu";
 import Bolt from "@mui/icons-material/Bolt";
 import Add from "@mui/icons-material/Add";
@@ -57,7 +56,7 @@ import Tune from "@mui/icons-material/Tune";
 import Layers from "@mui/icons-material/Layers";
 import InfoOutlined from "@mui/icons-material/InfoOutlined";
 import Refresh from "@mui/icons-material/Refresh";
-import Select from "react-select";
+import MultiSelect from "./components/CrmMultiSelect";
 import { toast } from "react-toastify";
 import Sidebar from "./Sidebar.js";
 import CrmAppBarActions from "./components/CrmAppBarActions";
@@ -324,85 +323,6 @@ const subPanelShell = {
   borderRadius: "14px",
   bgcolor: "background.paper",
   p: 2.25,
-};
-
-const MultiSelect = ({ label, options, value, onChange, placeholder }) => {
-  const theme = useTheme();
-  const primary = "#6d28d9";
-  const known = new Set(options || []);
-  const extra = (value || []).filter((item) => item && !known.has(item));
-  const selectOptions = [...extra, ...(options || [])].map((option) => ({ value: option, label: option }));
-  const selected = (value || []).filter(Boolean).map((option) => ({ value: option, label: option }));
-  return (
-    <Box>
-      {label && (
-        <Typography variant="caption" sx={{ display: "block", mb: 0.5, fontWeight: 700, color: "text.secondary" }}>
-          {label}
-        </Typography>
-      )}
-      <Select
-        isMulti
-        closeMenuOnSelect={false}
-        hideSelectedOptions={false}
-        options={selectOptions}
-        value={selected}
-        onChange={(next) => onChange((next || []).map((item) => item.value))}
-        placeholder={placeholder}
-        menuPortalTarget={typeof document !== "undefined" ? document.body : null}
-        menuPosition="fixed"
-        styles={{
-          control: (base, state) => ({
-            ...base,
-            minHeight: 40,
-            borderRadius: 10,
-            cursor: "pointer",
-            borderColor: state.isFocused ? primary : theme.palette.divider,
-            boxShadow: state.isFocused ? "0 0 0 3px rgba(109, 40, 217, 0.14)" : "none",
-            backgroundColor: theme.palette.background.paper,
-            "&:hover": { borderColor: primary },
-          }),
-          valueContainer: (base) => ({ ...base, padding: "2px 10px" }),
-          menu: (base) => ({
-            ...base,
-            borderRadius: 12,
-            overflow: "hidden",
-            backgroundColor: theme.palette.background.paper,
-            boxShadow: "0 16px 40px rgba(15, 23, 42, 0.16)",
-          }),
-          menuPortal: (base) => ({ ...base, zIndex: 1600 }),
-          menuList: (base) => ({ ...base, maxHeight: 240, padding: 6 }),
-          option: (base, state) => ({
-            ...base,
-            borderRadius: 8,
-            cursor: "pointer",
-            backgroundColor: state.isSelected
-              ? "rgba(109, 40, 217, 0.12)"
-              : state.isFocused
-              ? theme.palette.action.hover
-              : "transparent",
-            color: theme.palette.text.primary,
-            fontWeight: state.isSelected ? 700 : 500,
-          }),
-          multiValue: (base) => ({
-            ...base,
-            borderRadius: 999,
-            backgroundColor: "rgba(109, 40, 217, 0.12)",
-          }),
-          multiValueLabel: (base) => ({ ...base, color: primary, fontWeight: 700, paddingLeft: 8 }),
-          multiValueRemove: (base) => ({
-            ...base,
-            cursor: "pointer",
-            borderRadius: 999,
-            color: primary,
-            ":hover": { backgroundColor: primary, color: "#fff" },
-          }),
-          placeholder: (base) => ({ ...base, color: theme.palette.text.secondary, fontSize: 13 }),
-          input: (base) => ({ ...base, color: theme.palette.text.primary, cursor: "pointer" }),
-          indicatorSeparator: () => ({ display: "none" }),
-        }}
-      />
-    </Box>
-  );
 };
 
 const emptyAdminRules = (admin) => ({

@@ -51,7 +51,6 @@ import {
     Divider,
     LinearProgress,
     Tooltip,
-    Autocomplete,
 } from "@mui/material";
 import {
     Add,
@@ -152,7 +151,8 @@ import { contrastText, getStatusChipSx, getStatusColor } from './components/lead
 import useLiveCrmUser from './useLiveCrmUser';
 import SendLeadEmailDialog from './components/SendLeadEmailDialog';
 import AssignLeadsDialog from './components/AssignLeadsDialog';
-import RemoveBrandDialog, { brandOptionRenderer } from './components/RemoveBrandDialog';
+import RemoveBrandDialog from './components/RemoveBrandDialog';
+import CrmMultiSelect from './components/CrmMultiSelect';
 import LeadRemindersSection from './components/LeadRemindersSection';
 import ReminderModal from './components/ReminderModal';
 import { CustomerFieldsEditor, CustomerFieldsFilters, CustomerFieldsView } from './components/CustomerFields';
@@ -1939,6 +1939,35 @@ const writeStoredLeadColumns = (userId, columns) => {
     window.localStorage.setItem(leadColumnStorageKey(userId), JSON.stringify(columns));
 };
 
+const asFilterList = (value) => {
+    if (Array.isArray(value)) return value.map((item) => String(item || "").trim()).filter(Boolean);
+    return String(value || "").split("||").map((item) => item.trim()).filter(Boolean);
+};
+
+const sameFilterList = (current, next) => {
+    const left = asFilterList(current);
+    const right = asFilterList(next);
+    return left.length === right.length && left.every((item, index) => item === right[index]);
+};
+
+const packLeadFilters = (source) => {
+    const params = { ...source };
+    ["countrySearch", "brandSearch", "agent", "callStatus"].forEach((key) => {
+        if (Array.isArray(source[key])) params[key] = source[key].filter(Boolean).join("||");
+    });
+    return params;
+};
+
+const CALL_STATUS_OPTIONS = [
+    { value: "completed", label: "Completed calls" },
+    { value: "failed", label: "Failed calls" },
+    { value: "cancelled", label: "Cancelled calls" },
+    { value: "no-answer", label: "No answer" },
+    { value: "no-calls", label: "No calls" },
+    { value: "in-progress", label: "In progress" },
+    { value: "ringing", label: "Ringing" },
+];
+
 const LeadsPage = () => {
 
     let authUser = useAuthUser();
@@ -1962,10 +1991,10 @@ const LeadsPage = () => {
     const [filters, setFilters] = useState({
         search: "",
         status: "",
-        countrySearch: "",
-        brandSearch: "",
-        agent: "",
-        callStatus: "",
+        countrySearch: [],
+        brandSearch: [],
+        agent: [],
+        callStatus: [],
         customerAge: "",
         amountLost: "",
         amountLostWhen: "",
@@ -1979,8 +2008,6 @@ const LeadsPage = () => {
     });
     // Temporary search values (not applied until Search button is clicked)
     const [tempSearch, setTempSearch] = useState("");
-    const [tempCountrySearch, setTempCountrySearch] = useState("");
-    const [tempBrandSearch, setTempBrandSearch] = useState("");
     const [brandOptions, setBrandOptions] = useState([]);
     const [brandToRemove, setBrandToRemove] = useState(""); // brand waiting for the super admin's confirmation
     const [copiedPhones, setCopiedPhones] = useState(() => new Set());
@@ -2904,11 +2931,11 @@ const LeadsPage = () => {
             else setRefreshing(true);
             loadingRef.current = true;
 
-            const params = {
+            const params = packLeadFilters({
                 ...filters,
                 page,
                 limit
-            };
+            });
 
             const res = await adminCrmLeadsApi({ params });
 
@@ -3009,8 +3036,10 @@ const LeadsPage = () => {
 
     useEffect(() => {
         const statusFromUrl = searchParams.get('status') || '';
-        const brandFromUrl = searchParams.get('brandSearch') || searchParams.get('brand') || '';
-        const countryFromUrl = searchParams.get('countrySearch') || searchParams.get('country') || '';
+        const brandFromUrl = asFilterList(searchParams.get('brandSearch') || searchParams.get('brand') || '');
+        const countryFromUrl = asFilterList(searchParams.get('countrySearch') || searchParams.get('country') || '').map((value) => (
+            value === "EU (European Union)" ? "EU" : value
+        ));
         const agentFromUrl = searchParams.get('agent') || '';
         const listFromUrl = searchParams.get('list') || searchParams.get('listName') || '';
         const sourceFromUrl = searchParams.get('source') || '';
@@ -3023,16 +3052,16 @@ const LeadsPage = () => {
                 next.status = statusFromUrl;
                 changed = true;
             }
-            if (brandFromUrl && next.brandSearch !== brandFromUrl) {
+            if (brandFromUrl.length && !sameFilterList(next.brandSearch, brandFromUrl)) {
                 next.brandSearch = brandFromUrl;
                 changed = true;
             }
-            if (countryFromUrl && next.countrySearch !== countryFromUrl) {
+            if (countryFromUrl.length && !sameFilterList(next.countrySearch, countryFromUrl)) {
                 next.countrySearch = countryFromUrl;
                 changed = true;
             }
-            if (agentFromUrl && next.agent !== agentFromUrl) {
-                next.agent = agentFromUrl;
+            if (agentFromUrl && !sameFilterList(next.agent, [agentFromUrl])) {
+                next.agent = [agentFromUrl];
                 changed = true;
             }
             if (listFromUrl && next.list !== listFromUrl) {
@@ -3049,8 +3078,6 @@ const LeadsPage = () => {
             }
             return changed ? next : prev;
         });
-        if (brandFromUrl) setTempBrandSearch(brandFromUrl);
-        if (countryFromUrl) setTempCountrySearch(countryFromUrl);
         if (searchFromUrl) setTempSearch(searchFromUrl);
     }, [searchParams]);
 
@@ -3269,7 +3296,7 @@ const LeadsPage = () => {
 
         try {
             setSelectingAllLeads(true);
-            const params = { ...filters, idsOnly: 'true' };
+            const params = packLeadFilters({ ...filters, idsOnly: 'true' });
             const res = await adminCrmLeadsApi({ params });
 
             if (res.success && Array.isArray(res.data?.leadIds)) {
@@ -3313,13 +3340,15 @@ const LeadsPage = () => {
                 return;
             }
             const idSet = new Set(ids.map(String));
+            const selectedAgents = asFilterList(filters.agent);
+            const onlyUnassigned = selectedAgents.length > 0 && selectedAgents.every((agentId) => agentId === "unassigned");
             setLeads((prev) => {
-                if (filters.agent && filters.agent !== "unassigned") {
+                if (selectedAgents.length && !onlyUnassigned) {
                     return prev.filter((lead) => !idSet.has(String(lead._id)));
                 }
                 return prev.map((lead) => idSet.has(String(lead._id)) ? { ...lead, agent: null } : lead);
             });
-            if (filters.agent) {
+            if (selectedAgents.length) {
                 setPagination((prev) => ({
                     ...prev,
                     totalFiltered: Math.max(0, (prev.totalFiltered || 0) - ids.length),
@@ -3758,9 +3787,10 @@ const LeadsPage = () => {
 
         // For other filters, apply immediately (skip if unchanged to avoid refetch loops)
         setFilters((prev) => {
-            if (prev[field] === value) {
-                return prev;
-            }
+            const unchanged = Array.isArray(value)
+                ? sameFilterList(prev[field], value)
+                : prev[field] === value;
+            if (unchanged) return prev;
             return {
                 ...prev,
                 [field]: value,
@@ -3785,44 +3815,19 @@ const LeadsPage = () => {
         setFilters((prev) => ({
             ...prev,
             search: tempSearch,
-            countrySearch: tempCountrySearch.trim(),
-            brandSearch: tempBrandSearch.trim(),
         }));
-    }, [tempSearch, tempCountrySearch, tempBrandSearch]);
+    }, [tempSearch]);
 
-    const applyCountrySearchOnBlur = useCallback(() => {
-        const nextValue = tempCountrySearch.trim();
-        setFilters((prev) => {
-            if (prev.countrySearch === nextValue) {
-                return prev;
-            }
-            return {
-                ...prev,
-                countrySearch: nextValue,
-            };
-        });
-    }, [tempCountrySearch]);
-
-    const applyBrandSearchOnBlur = useCallback(() => {
-        const nextValue = tempBrandSearch.trim();
-        setFilters((prev) => {
-            if (prev.brandSearch === nextValue) {
-                return prev;
-            }
-            return {
-                ...prev,
-                brandSearch: nextValue,
-            };
-        });
-    }, [tempBrandSearch]);
-
-    // A brand was removed everywhere: drop it from the list, clear the filter if it was the one in use, refresh the table.
+    // A brand was removed everywhere: drop it from the list, clear it from the filter, and refresh the table.
     const handleBrandRemoved = (brand) => {
         const normalize = (value) => String(value || "").trim().toLowerCase();
         setBrandOptions((prev) => prev.filter((option) => String(option).trim() !== String(brand).trim()));
-        if (normalize(tempBrandSearch) === normalize(brand)) setTempBrandSearch("");
-        if (normalize(filtersRef.current.brandSearch) === normalize(brand)) {
-            setFilters((prev) => ({ ...prev, brandSearch: "" })); // changing the filter reloads the table
+        const selected = asFilterList(filtersRef.current.brandSearch);
+        if (selected.some((item) => normalize(item) === normalize(brand))) {
+            setFilters((prev) => ({
+                ...prev,
+                brandSearch: asFilterList(prev.brandSearch).filter((item) => normalize(item) !== normalize(brand)),
+            }));
         } else {
             fetchLeads(pagination.currentPage);
         }
@@ -3843,10 +3848,10 @@ const LeadsPage = () => {
         setFilters({
             search: "",
             status: "",
-            countrySearch: "",
-            brandSearch: "",
-            agent: "",
-            callStatus: "",
+            countrySearch: [],
+            brandSearch: [],
+            agent: [],
+            callStatus: [],
             customerAge: "",
             amountLost: "",
             amountLostWhen: "",
@@ -3940,7 +3945,7 @@ const LeadsPage = () => {
         try {
             toast.info('Preparing export...');
 
-            const response = await exportLeadsApi(filters);
+            const response = await exportLeadsApi(packLeadFilters(filters));
 
             // Check if response.data is a Blob
             if (response.data instanceof Blob) {
@@ -4470,148 +4475,49 @@ const LeadsPage = () => {
                                     />
                                 </Grid>
                                 <Grid item xs={12} sm={6} md={3}>
-                                    <Autocomplete
-                                        freeSolo
-                                        fullWidth
-                                        size="small"
+                                    <CrmMultiSelect
+                                        label="Country"
                                         options={countryOptions}
-                                        inputValue={tempCountrySearch}
-                                        onInputChange={(event, newInputValue) => {
-                                            setTempCountrySearch(newInputValue);
-                                        }}
-                                        onChange={(event, newValue) => {
-                                            if (newValue === null || newValue === "") {
-                                                setTempCountrySearch("");
-                                                setFilters((prev) => ({ ...prev, countrySearch: "" }));
-                                                return;
-                                            }
-                                            const filterValue = mapCountryOptionToFilter(newValue);
-                                            setTempCountrySearch(filterValue);
-                                            setFilters((prev) => ({ ...prev, countrySearch: filterValue }));
-                                        }}
-                                        filterOptions={(options, { inputValue }) => {
-                                            const query = inputValue.trim().toLowerCase();
-                                            if (!query) return options;
-                                            return options.filter((option) =>
-                                                option.toLowerCase().includes(query)
-                                            );
-                                        }}
-                                        renderInput={(params) => (
-                                            <TextField
-                                                {...params}
-                                                label="Country"
-                                                placeholder="Search or select country..."
-                                                onKeyPress={handleSearchKeyPress}
-                                                onBlur={(e) => {
-                                                    params.inputProps?.onBlur?.(e);
-                                                    applyCountrySearchOnBlur();
-                                                }}
-                                                InputProps={{
-                                                    ...params.InputProps,
-                                                    startAdornment: (
-                                                        <>
-                                                            <InputAdornment position="start">
-                                                                <LocationOn fontSize="small" />
-                                                            </InputAdornment>
-                                                            {params.InputProps.startAdornment}
-                                                        </>
-                                                    ),
-                                                }}
-                                            />
-                                        )}
+                                        value={asFilterList(filters.countrySearch).map((value) => mapCountryOptionToFilter(value))}
+                                        onChange={(next) => handleFilterChange("countrySearch", next.map(mapCountryOptionToFilter))}
+                                        placeholder="All countries"
                                     />
                                 </Grid>
                                 {canViewLeadBrand && (
                                 <Grid item xs={12} sm={6} md={3}>
-                                    <Autocomplete
-                                        freeSolo
-                                        fullWidth
-                                        size="small"
+                                    <CrmMultiSelect
+                                        label="Brand"
                                         options={brandOptions}
-                                        inputValue={tempBrandSearch}
-                                        onInputChange={(event, newInputValue) => {
-                                            setTempBrandSearch(newInputValue);
-                                        }}
-                                        onChange={(event, newValue) => {
-                                            if (newValue === null || newValue === "") {
-                                                setTempBrandSearch("");
-                                                setFilters((prev) => ({ ...prev, brandSearch: "" }));
-                                                return;
-                                            }
-                                            const filterValue = String(newValue).trim();
-                                            setTempBrandSearch(filterValue);
-                                            setFilters((prev) => ({ ...prev, brandSearch: filterValue }));
-                                        }}
-                                        filterOptions={(options, { inputValue }) => {
-                                            const query = inputValue.trim().toLowerCase();
-                                            if (!query) return options;
-                                            return options.filter((option) =>
-                                                option.toLowerCase().includes(query)
-                                            );
-                                        }}
-                                        renderOption={brandOptionRenderer(isSuperAdmin, setBrandToRemove)}
-                                        renderInput={(params) => (
-                                            <TextField
-                                                {...params}
-                                                label="Brand"
-                                                placeholder="Search or select brand..."
-                                                onKeyPress={handleSearchKeyPress}
-                                                onBlur={(e) => {
-                                                    params.inputProps?.onBlur?.(e);
-                                                    applyBrandSearchOnBlur();
-                                                }}
-                                                InputProps={{
-                                                    ...params.InputProps,
-                                                    startAdornment: (
-                                                        <>
-                                                            <InputAdornment position="start">
-                                                                <Description fontSize="small" />
-                                                            </InputAdornment>
-                                                            {params.InputProps.startAdornment}
-                                                        </>
-                                                    ),
-                                                }}
-                                            />
-                                        )}
+                                        value={asFilterList(filters.brandSearch)}
+                                        onChange={(next) => handleFilterChange("brandSearch", next)}
+                                        placeholder="All brands"
+                                        onRemoveOption={isSuperAdmin ? setBrandToRemove : undefined}
                                     />
                                 </Grid>
                                 )}
                                 {(can('canAssignLeads') || authUser().user.role === 'manager') ? <Grid item xs={12} sm={6} md={3}>
-                                    <FormControl fullWidth size="small">
-                                        <InputLabel>Agent</InputLabel>
-                                        <Select
-                                            value={filters.agent}
-                                            label="Agent"
-                                            onChange={(e) => handleFilterChange("agent", e.target.value)}
-                                        >
-                                            <MenuItem value="">All Agents</MenuItem>
-                                            <MenuItem value="unassigned">Unassigned</MenuItem>
-                                            {agents.map((agent) => (
-                                                <MenuItem key={agent._id} value={agent._id}>
-                                                    {agent.firstName} {agent.lastName} ({agent.role}) - {agent.email}
-                                                </MenuItem>
-                                            ))}
-                                        </Select>
-                                    </FormControl>
+                                    <CrmMultiSelect
+                                        label="Agent"
+                                        options={[
+                                            { value: "unassigned", label: "Unassigned" },
+                                            ...agents.map((agent) => ({
+                                                value: String(agent._id),
+                                                label: `${agent.firstName || ""} ${agent.lastName || ""} (${agent.role})`.trim(),
+                                            })),
+                                        ]}
+                                        value={asFilterList(filters.agent)}
+                                        onChange={(next) => handleFilterChange("agent", next)}
+                                        placeholder="All agents"
+                                    />
                                 </Grid> : ""}
                                 <Grid item xs={12} sm={6} md={3}>
-                                    <FormControl fullWidth size="small">
-                                        <InputLabel>Call Status</InputLabel>
-                                        <Select
-                                            value={filters.callStatus}
-                                            label="Call Status"
-                                            onChange={(e) => handleFilterChange("callStatus", e.target.value)}
-                                        >
-                                            <MenuItem value="">All Call Statuses</MenuItem>
-                                            <MenuItem value="completed">✅ Completed Calls</MenuItem>
-                                            <MenuItem value="failed">❌ Failed Calls</MenuItem>
-                                            <MenuItem value="cancelled">🚫 Cancelled Calls</MenuItem>
-                                            <MenuItem value="no-answer">📞 No Answer</MenuItem>
-                                            <MenuItem value="no-calls">📵 No Calls</MenuItem>
-                                            <MenuItem value="in-progress">🔄 In Progress</MenuItem>
-                                            <MenuItem value="ringing">📱 Ringing</MenuItem>
-                                        </Select>
-                                    </FormControl>
+                                    <CrmMultiSelect
+                                        label="Call status"
+                                        options={CALL_STATUS_OPTIONS}
+                                        value={asFilterList(filters.callStatus)}
+                                        onChange={(next) => handleFilterChange("callStatus", next)}
+                                        placeholder="All call statuses"
+                                    />
                                 </Grid>
                                 <Grid item xs={12}>
                                     <Typography variant="body2" color="text.secondary" sx={{ mb: 1.25, display: 'block', fontWeight: 600 }}>
@@ -5628,10 +5534,10 @@ const LeadsPage = () => {
                                                     <TableCell colSpan={leadColumnCount} align="center" sx={{ py: 8 }}>
                                                         <Search sx={{ fontSize: 48, color: "grey.300", mb: 2 }} />
                                                         <Typography variant="h6" color="text.secondary" gutterBottom>
-                                                            {filters.callStatus ? `No leads with ${filters.callStatus === 'completed' ? 'completed' : filters.callStatus === 'failed' ? 'failed' : filters.callStatus === 'cancelled' ? 'cancelled' : filters.callStatus === 'no-answer' ? 'no answer' : filters.callStatus === 'in-progress' ? 'in-progress' : filters.callStatus === 'ringing' ? 'ringing' : 'no'} call status` : 'No leads found'}
+                                                            {asFilterList(filters.callStatus).length ? "No leads match the selected call statuses" : "No leads found"}
                                                         </Typography>
                                                         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                                                            {filters.callStatus ? 'Try adjusting your call status filter or other filters' : 'Try adjusting your filters or create a new lead'}
+                                                            {asFilterList(filters.callStatus).length ? "Try adjusting your call status filter or other filters" : "Try adjusting your filters or create a new lead"}
                                                         </Typography>
                                                         {can('canCreateLeads') && (
                                                         <Button

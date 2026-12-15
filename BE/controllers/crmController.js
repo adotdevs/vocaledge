@@ -137,6 +137,34 @@ function escapeRegex(text) {
         : text;
 }
 
+function queryList(value) {
+    if (value == null || value === "") return [];
+    const raw = Array.isArray(value) ? value : [value];
+    return [...new Set(
+        raw.flatMap((item) => String(item).split("||")).map((item) => item.trim()).filter(Boolean)
+    )];
+}
+
+function applyExactAny(query, field, values) {
+    const list = queryList(values);
+    if (!list.length) return;
+    const clauses = list.map((value) => ({ [field]: new RegExp(`^${escapeRegex(value)}$`, "i") }));
+    const clause = clauses.length === 1 ? clauses[0] : { $or: clauses };
+    if (query[field]) {
+        query.$and = query.$and || [];
+        query.$and.push({ [field]: query[field] });
+        delete query[field];
+        query.$and.push(clause);
+        return;
+    }
+    if (clauses.length === 1) {
+        Object.assign(query, clause);
+        return;
+    }
+    query.$and = query.$and || [];
+    query.$and.push(clause);
+}
+
 function plainAggregateMatch(value, key = "") {
     if (value instanceof RegExp) {
         const options = `${value.ignoreCase ? "i" : ""}${value.flags || ""}`.replace(/(.)(?=.*\1)/g, "");
@@ -161,23 +189,45 @@ function plainAggregateMatch(value, key = "") {
 }
 
 function applyCountrySearchFilter(query, countrySearch) {
-    if (countrySearch && String(countrySearch).trim() !== '') {
-        const searchPattern = new RegExp(escapeRegex(String(countrySearch).trim()), 'i');
-        if (query.country) {
-            query.$and = query.$and || [];
-            query.$and.push({ country: query.country }, { country: searchPattern });
-            delete query.country;
-        } else {
-            query.country = searchPattern;
-        }
-    }
+    applyExactAny(query, "country", countrySearch);
 }
 
 function applyBrandSearchFilter(query, brandSearch) {
-    if (brandSearch && String(brandSearch).trim() !== '') {
-        const searchPattern = new RegExp(escapeRegex(String(brandSearch).trim()), 'i');
-        query.Brand = searchPattern;
+    applyExactAny(query, "Brand", brandSearch);
+}
+
+async function applyCallStatusFilter(query, callStatus, Call) {
+    const selected = queryList(callStatus);
+    if (!selected.length) return;
+
+    const wantsNoCalls = selected.includes("no-calls");
+    const named = selected.filter((status) => status !== "no-calls");
+    const clauses = [];
+
+    if (wantsNoCalls) {
+        const withCalls = (await Call.distinct("leadId")).filter((id) => id != null);
+        if (!withCalls.length) return;
+        clauses.push({ _id: { $nin: withCalls } });
     }
+
+    if (named.length) {
+        const rows = await Call.aggregate([
+            { $sort: { createdAt: -1 } },
+            { $group: { _id: "$leadId", latestStatus: { $first: "$status" } } },
+            { $match: { latestStatus: named.length === 1 ? named[0] : { $in: named } } },
+            { $project: { _id: 1 } },
+        ]);
+        clauses.push({ _id: { $in: rows.map((item) => item._id).filter((id) => id != null) } });
+    }
+
+    if (!clauses.length) return;
+    if (query._id) {
+        query.$and = query.$and || [];
+        query.$and.push({ _id: query._id });
+        delete query._id;
+    }
+    query.$and = query.$and || [];
+    query.$and.push(clauses.length === 1 ? clauses[0] : { $or: clauses });
 }
 
 async function applyLeadVisibilityToQuery(query, user) {
@@ -283,48 +333,41 @@ async function canUserViewUnassignedLeads(user) {
 }
 
 async function applyAgentFilterToQuery(query, agent, user, Lead) {
-    const selected = String(agent || "").trim();
-    if (!selected) return;
+    const selected = queryList(agent);
+    if (!selected.length) return;
 
-    if (selected === "unassigned") {
-        const allowed = await canUserViewUnassignedLeads(user);
-        if (!allowed) {
-            query.agent = { $in: [] };
-            return;
-        }
-
-        delete query.agent;
-        const unassignedCond = await getUnassignedCondition(Lead);
-
-        if (query.$or) {
-            query.$and = query.$and || [];
-            query.$and.push({ $or: query.$or });
-            delete query.$or;
-        }
-        if (query.$and) {
-            query.$and.push(unassignedCond);
-        } else {
-            query.$or = unassignedCond.$or;
-        }
-        return;
-    }
-
-    const selectedObjectId = mongoose.Types.ObjectId.isValid(selected)
-        ? new mongoose.Types.ObjectId(selected)
-        : selected;
-
+    const wantsUnassigned = selected.includes("unassigned");
+    const ids = selected.filter((id) => id !== "unassigned" && mongoose.Types.ObjectId.isValid(id));
+    const objectIds = ids.map((id) => new mongoose.Types.ObjectId(id));
+    let visibleIds = objectIds;
     if (query.agent && query.agent.$in) {
-        const allowed = query.agent.$in.map((id) => String(id));
-        query.agent = allowed.includes(selected) ? selectedObjectId : { $in: [] };
+        const allowed = new Set(query.agent.$in.map((id) => String(id)));
+        visibleIds = objectIds.filter((id) => allowed.has(String(id)));
+    } else if (query.agent) {
+        const current = String(query.agent);
+        visibleIds = objectIds.filter((id) => String(id) === current);
+    }
+
+    if (!wantsUnassigned) {
+        query.agent = visibleIds.length ? (visibleIds.length === 1 ? visibleIds[0] : { $in: visibleIds }) : { $in: [] };
         return;
     }
 
-    if (query.agent && String(query.agent) !== selected) {
+    const parts = [];
+    if (visibleIds.length) {
+        parts.push({ agent: visibleIds.length === 1 ? visibleIds[0] : { $in: visibleIds } });
+    }
+    if (await canUserViewUnassignedLeads(user)) {
+        const unassignedCond = await getUnassignedCondition(Lead);
+        parts.push(...unassignedCond.$or);
+    }
+    delete query.agent;
+    if (!parts.length) {
         query.agent = { $in: [] };
         return;
     }
-
-    query.agent = selectedObjectId;
+    query.$and = query.$and || [];
+    query.$and.push(parts.length === 1 ? parts[0] : { $or: parts });
 }
 
 const brandCache = new Map();
@@ -357,9 +400,16 @@ const countryCache = new Map();
 const COUNTRY_CACHE_MS = 60 * 1000;
 
 async function getDistinctLeadCountries(user, brand = "", { exact = false } = {}) {
-    const brandText = String(brand || "").trim();
-    const unbranded = brandText === "__unbranded__" || brandText.toLowerCase() === "unbranded";
-    const cacheKey = `${user?.role || "all"}:${user?._id || ""}:${exact ? "exact" : "contains"}:${unbranded ? "unbranded" : brandText.toLowerCase()}`;
+    const brandValues = queryList(brand);
+    const unbranded = brandValues.some((value) => {
+        const text = value.toLowerCase();
+        return text === "__unbranded__" || text === "unbranded";
+    });
+    const namedBrands = brandValues.filter((value) => {
+        const text = value.toLowerCase();
+        return text !== "__unbranded__" && text !== "unbranded";
+    });
+    const cacheKey = `${user?.role || "all"}:${user?._id || ""}:${exact ? "exact" : "contains"}:${unbranded ? "unbranded" : ""}:${namedBrands.map((value) => value.toLowerCase()).sort().join("|")}`;
     const cached = countryCache.get(cacheKey);
     if (cached && Date.now() - cached.at < COUNTRY_CACHE_MS) return cached.countries;
 
@@ -368,12 +418,21 @@ async function getDistinctLeadCountries(user, brand = "", { exact = false } = {}
         isDeleted: false,
         country: { $exists: true, $nin: [null, ''] },
     };
+    const brandClauses = [];
     if (unbranded) {
-        countriesQuery.$or = [{ Brand: null }, { Brand: "" }, { Brand: { $exists: false } }];
-    } else if (brandText) {
-        countriesQuery.Brand = exact
-            ? new RegExp(`^${escapeRegex(brandText)}$`, "i")
-            : new RegExp(escapeRegex(brandText), "i");
+        brandClauses.push({ Brand: null }, { Brand: "" }, { Brand: { $exists: false } });
+    }
+    namedBrands.forEach((brandText) => {
+        brandClauses.push({
+            Brand: exact
+                ? new RegExp(`^${escapeRegex(brandText)}$`, "i")
+                : new RegExp(escapeRegex(brandText), "i"),
+        });
+    });
+    if (brandClauses.length === 1 && brandClauses[0].Brand) {
+        countriesQuery.Brand = brandClauses[0].Brand;
+    } else if (brandClauses.length) {
+        countriesQuery.$and = [{ $or: brandClauses }];
     }
 
     await applyLeadVisibilityToQuery(countriesQuery, user);
@@ -1451,11 +1510,7 @@ exports.getLeads = async (req, res) => {
         await applyLeadVisibilityToQuery(query, req.user);
         await applyAgentFilterToQuery(query, agent, req.user, Lead);
         if (hasCrmPermission(req.user, "canViewLeadBrand")) {
-            if (req.query.brand && String(req.query.brand).trim()) {
-                query.Brand = new RegExp(`^${escapeRegex(String(req.query.brand).trim())}$`, 'i');
-            } else {
-                applyBrandSearchFilter(query, brandSearch);
-            }
+            applyBrandSearchFilter(query, [...queryList(req.query.brand), ...queryList(brandSearch)]);
         }
         if (canViewLeadSource(req.user) && req.query.source && String(req.query.source).trim()) {
             query.source = new RegExp(`^${escapeRegex(String(req.query.source).trim())}$`, 'i');
@@ -1498,74 +1553,7 @@ exports.getLeads = async (req, res) => {
         let leads;
         let totalFiltered;
 
-        // OPTIMIZED: If callStatus filter is provided, use aggregation for efficient filtering
-        if (callStatus && callStatus !== '') {
-            if (callStatus === 'no-calls') {
-                // For "no-calls": Get all lead IDs that have calls, then exclude them
-                const leadIdsWithAnyCalls = await Call.distinct('leadId');
-                // Filter out null/undefined values - keep as ObjectIds
-                const validLeadIdsWithCalls = leadIdsWithAnyCalls.filter(id => id != null);
-                
-                // If there are no leads with calls, all leads match "no-calls"
-                // Otherwise, exclude leads that have calls
-                if (validLeadIdsWithCalls.length > 0) {
-                    // Use $nin to exclude leads with calls
-                    if (!query._id) {
-                        query._id = { $nin: validLeadIdsWithCalls };
-                    } else if (query._id.$in) {
-                        // If _id filter already exists, intersect with no-calls filter
-                        const existingIdsSet = new Set(query._id.$in.map(id => id.toString()));
-                        const filteredIds = query._id.$in.filter(id => {
-                            return !validLeadIdsWithCalls.some(callId => callId && callId.toString() === id.toString());
-                        });
-                        query._id = filteredIds.length > 0 ? { $in: filteredIds } : { $in: [] };
-                    }
-                }
-                // If validLeadIdsWithCalls.length === 0, all leads have no calls, so no additional filter needed
-            } else {
-                // For other statuses (completed, failed, cancelled, no-answer, in-progress, ringing): 
-                // Use aggregation to find leads with latest call matching the status
-                const leadIdsWithStatus = await Call.aggregate([
-                    // Sort by createdAt desc to get latest calls first per lead
-                    { $sort: { createdAt: -1 } },
-                    // Group by leadId and get the latest call status
-                    {
-                        $group: {
-                            _id: '$leadId',
-                            latestStatus: { $first: '$status' }
-                        }
-                    },
-                    // Match by the requested call status
-                    { $match: { latestStatus: callStatus } },
-                    // Project just the leadId (already _id)
-                    { $project: { _id: 1 } }
-                ]);
-
-                const matchingLeadIds = leadIdsWithStatus
-                    .map(item => item._id)
-                    .filter(id => id != null);
-
-                if (matchingLeadIds.length === 0) {
-                    // No leads match this call status - return empty results
-                    query._id = { $in: [] };
-                } else {
-                    // Apply filter for leads with matching call status
-                    if (!query._id) {
-                        query._id = { $in: matchingLeadIds };
-                    } else if (query._id.$in) {
-                        // Intersect with existing _id filter - compare as strings for accuracy
-                        const existingIdsSet = new Set(query._id.$in.map(id => id.toString()));
-                        const filteredIds = matchingLeadIds.filter(id => existingIdsSet.has(id.toString()));
-                        query._id = filteredIds.length > 0 ? { $in: filteredIds } : { $in: [] };
-                    } else if (query._id.$nin) {
-                        // Intersect with $nin - exclude leads that are in both arrays
-                        const excludedIdsSet = new Set(query._id.$nin.map(id => id.toString()));
-                        const filteredIds = matchingLeadIds.filter(id => !excludedIdsSet.has(id.toString()));
-                        query._id = filteredIds.length > 0 ? { $in: filteredIds } : { $in: [] };
-                    }
-                }
-            }
-        }
+        await applyCallStatusFilter(query, callStatus, Call);
 
         if (req.query.idsOnly === 'true') {
             const matchingLeads = await Lead.find(query).select('_id').lean();
@@ -1601,8 +1589,10 @@ exports.getLeads = async (req, res) => {
             hasCrmPermission(req.user, "canViewLeadBrand") ? getDistinctLeadBrands(req.user) : Promise.resolve([]),
             getDistinctLeadCountries(
                 req.user,
-                hasCrmPermission(req.user, "canViewLeadBrand") ? (req.query.brand || brandSearch || "") : "",
-                { exact: Boolean(req.query.brand && String(req.query.brand).trim()) }
+                hasCrmPermission(req.user, "canViewLeadBrand")
+                    ? [...queryList(req.query.brand), ...queryList(brandSearch)]
+                    : [],
+                { exact: true }
             ),
             Lead.countDocuments(totalLeadsQuery),
             Lead.aggregate([
@@ -3602,10 +3592,12 @@ exports.exportLeads = async (req, res) => {
         if (status && status !== '') query.status = status;
         applyCountryFilter(query, country);
         applyCountrySearchFilter(query, countrySearch);
-        if (hasCrmPermission(req.user, "canViewLeadBrand")) applyBrandSearchFilter(query, brandSearch);
-        if (agent && agent !== '') query.agent = agent;
+        if (hasCrmPermission(req.user, "canViewLeadBrand")) {
+            applyBrandSearchFilter(query, [...queryList(req.query.brand), ...queryList(brandSearch)]);
+        }
 
         await applyLeadVisibilityToQuery(query, req.user);
+        await applyAgentFilterToQuery(query, agent, req.user, Lead);
         applyCustomerFilters(query, req.query);
 
         // Get all leads matching the filters (no pagination for export)
