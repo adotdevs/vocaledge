@@ -539,7 +539,7 @@ const LeadListStatistics = () => {
         if (res.filterOptions) {
           setFilterOptions((prev) => ({
             ...prev,
-            countries: res.filterOptions.countries?.length ? res.filterOptions.countries : prev.countries,
+            countries: Array.isArray(res.filterOptions.countries) ? res.filterOptions.countries : prev.countries,
             brands: res.filterOptions.brands?.length ? res.filterOptions.brands : prev.brands,
           }));
         }
@@ -624,7 +624,7 @@ const LeadListStatistics = () => {
           brands: response.filterOptions.brands?.length ? response.filterOptions.brands : prev.brands,
           lists: response.filterOptions.lists?.length ? response.filterOptions.lists : prev.lists,
           sources: response.filterOptions.sources?.length ? response.filterOptions.sources : prev.sources,
-          countries: response.filterOptions.countries?.length ? response.filterOptions.countries : prev.countries,
+          countries: Array.isArray(response.filterOptions.countries) ? response.filterOptions.countries : prev.countries,
           agents: response.filterOptions.agents?.length ? response.filterOptions.agents : prev.agents,
           automations: response.filterOptions.automations || prev.automations || [],
         }));

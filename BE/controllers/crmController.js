@@ -356,8 +356,10 @@ async function getDistinctLeadBrands(user) {
 const countryCache = new Map();
 const COUNTRY_CACHE_MS = 60 * 1000;
 
-async function getDistinctLeadCountries(user) {
-    const cacheKey = `${user?.role || "all"}:${user?._id || ""}`;
+async function getDistinctLeadCountries(user, brand = "", { exact = false } = {}) {
+    const brandText = String(brand || "").trim();
+    const unbranded = brandText === "__unbranded__" || brandText.toLowerCase() === "unbranded";
+    const cacheKey = `${user?.role || "all"}:${user?._id || ""}:${exact ? "exact" : "contains"}:${unbranded ? "unbranded" : brandText.toLowerCase()}`;
     const cached = countryCache.get(cacheKey);
     if (cached && Date.now() - cached.at < COUNTRY_CACHE_MS) return cached.countries;
 
@@ -366,6 +368,13 @@ async function getDistinctLeadCountries(user) {
         isDeleted: false,
         country: { $exists: true, $nin: [null, ''] },
     };
+    if (unbranded) {
+        countriesQuery.$or = [{ Brand: null }, { Brand: "" }, { Brand: { $exists: false } }];
+    } else if (brandText) {
+        countriesQuery.Brand = exact
+            ? new RegExp(`^${escapeRegex(brandText)}$`, "i")
+            : new RegExp(escapeRegex(brandText), "i");
+    }
 
     await applyLeadVisibilityToQuery(countriesQuery, user);
 
@@ -400,6 +409,7 @@ exports.removeLeadBrand = async (req, res) => {
 
         const result = await Lead.updateMany(sameBrand, { $set: { Brand: '' } });
         brandCache.clear();
+        countryCache.clear();
         const modifiedCount = result.modifiedCount ?? leadCount;
         return res.status(200).json({
             success: true,
@@ -1589,7 +1599,11 @@ exports.getLeads = async (req, res) => {
                 .lean(),
             Lead.countDocuments(query),
             hasCrmPermission(req.user, "canViewLeadBrand") ? getDistinctLeadBrands(req.user) : Promise.resolve([]),
-            getDistinctLeadCountries(req.user),
+            getDistinctLeadCountries(
+                req.user,
+                hasCrmPermission(req.user, "canViewLeadBrand") ? (req.query.brand || brandSearch || "") : "",
+                { exact: Boolean(req.query.brand && String(req.query.brand).trim()) }
+            ),
             Lead.countDocuments(totalLeadsQuery),
             Lead.aggregate([
                 { $match: statusCountMatch },
@@ -4877,7 +4891,11 @@ exports.leadListStatistics = async (req, res) => {
             hasCrmPermission(req.user, "canViewLeadBrand") ? getDistinctLeadBrands(req.user) : Promise.resolve([]),
             LeadUpload.find({ deletedAt: null }).sort({ createdAt: -1 }).limit(100).select("_id fileName leadCount createdAt").lean(),
             canViewLeadSource(req.user) ? Lead.distinct("source", { isDeleted: false, source: { $nin: [null, ""] } }) : Promise.resolve([]),
-            getDistinctLeadCountries(req.user),
+            getDistinctLeadCountries(
+                req.user,
+                hasCrmPermission(req.user, "canViewLeadBrand") ? brandFilter : "",
+                { exact: true }
+            ),
             (async () => {
                 let agentsQuery = {};
                 if (req.user.role === "superadmin") {
@@ -5151,7 +5169,11 @@ exports.getLeadAgentMatrix = async (req, res) => {
                 { $group: { _id: "$agent", count: { $sum: 1 } } },
             ]),
             LeadStatus.find(statusQuery).sort({ sortOrder: 1, label: 1 }).select("label color").lean(),
-            getDistinctLeadCountries(req.user),
+            getDistinctLeadCountries(
+                req.user,
+                hasCrmPermission(req.user, "canViewLeadBrand") ? brandVal : "",
+                { exact: false }
+            ),
             hasCrmPermission(req.user, "canViewLeadBrand") ? getDistinctLeadBrands(req.user) : Promise.resolve([]),
         ]);
 
