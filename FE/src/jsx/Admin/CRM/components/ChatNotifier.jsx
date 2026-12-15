@@ -7,7 +7,6 @@ import { subscribeChatEvents } from "../chatEvents";
 import LiveStatusDot from "./LiveStatusDot";
 import { CheckCircleOutline, Close, NotificationsNone, Send } from "@mui/icons-material";
 import { deliveredChatApi, flagChatConversationApi, getChatUnreadPopupsApi, seenChatApi, sendChatMessageApi } from "../../../../Api/Service";
-import { playNotificationSound } from "../notificationSound";
 import "../Chat.css";
 
 const personId = (value) => {
@@ -150,7 +149,7 @@ const ChatNotifier = () => {
   const heardRef = useRef(new Set());
   myIdRef.current = personId(authUser()?.user?._id || user?._id);
 
-  const pushPopup = (message, options = {}) => {
+  const pushPopup = (message) => {
     if (!message?._id) return;
     const senderId = personId(message.senderId);
     if (senderId && myIdRef.current && senderId === myIdRef.current) return;
@@ -160,7 +159,6 @@ const ChatNotifier = () => {
     const id = String(message._id);
     if (heardRef.current.has(id)) return;
     heardRef.current.add(id);
-    if (options.sound) playNotificationSound(viewing ? "message" : "unseen");
     if (viewing) return;
     deliveredChatApi([message._id]);
     setPopups((current) => {
@@ -170,7 +168,7 @@ const ChatNotifier = () => {
   };
 
   useEffect(() => {
-    const onIncoming = (event) => pushPopup(event.detail, { sound: true });
+    const onIncoming = (event) => pushPopup(event.detail);
     const clearOpenChat = () => {
       if (document.visibilityState !== "visible") return;
       const openId = personId(window.__crmActiveChat);
@@ -195,8 +193,8 @@ const ChatNotifier = () => {
       (response.messages || []).forEach((message) => pushPopup(message));
     }).catch(() => {});
     const unsubscribe = subscribeChatEvents({
-      "chat.message.created": (payload) => pushPopup(payload?.message, { sound: true }),
-      "chat.notification.created": (payload) => pushPopup(payload?.message, { sound: true }),
+      "chat.message.created": (payload) => pushPopup(payload?.message),
+      "chat.notification.created": (payload) => pushPopup(payload?.message),
     });
     return () => {
       cancelled = true;

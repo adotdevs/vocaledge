@@ -5,8 +5,6 @@ import { Box, Button, IconButton, Paper, Typography } from "@mui/material";
 import { Close } from "@mui/icons-material";
 import { getLeadShortageAlertsApi, ignoreLeadShortageAlertApi } from "../../../../Api/Service";
 import { subscribeChatEvents } from "../chatEvents";
-import { playNotificationSound } from "../notificationSound";
-
 const SNOOZE_MS = 20000;
 
 const LeadShortageAlerts = () => {
@@ -17,8 +15,6 @@ const LeadShortageAlerts = () => {
   const [alerts, setAlerts] = useState([]);
   const snoozed = useRef(new Map());
   const ignored = useRef(new Set());
-  const shownIds = useRef(new Set());
-
   const applyAlerts = useCallback((incoming) => {
     const now = Date.now();
     const visible = (incoming || []).filter((alert) => {
@@ -51,13 +47,6 @@ const LeadShortageAlerts = () => {
       stop();
     };
   }, [load, role]);
-
-  useEffect(() => {
-    const ids = alerts.map((alert) => String(alert._id));
-    const hasNew = ids.some((id) => !shownIds.current.has(id));
-    shownIds.current = new Set(ids);
-    if (hasNew) playNotificationSound("notification");
-  }, [alerts]);
 
   if (role !== "superadmin" || !alerts.length) return null;
 

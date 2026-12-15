@@ -46,7 +46,6 @@ import {
   markCrmNotificationReadApi,
 } from '../../../../Api/Service';
 import { getBackendUrl } from '../../../../config/appConfig';
-import { playNotificationSound } from '../notificationSound';
 import useLiveCrmUser from '../useLiveCrmUser';
 
 const timeAgo = (dateString) => {
@@ -216,14 +215,11 @@ const CrmNotificationBell = () => {
     const backendUrl = getBackendUrl();
     const socket = getSharedSocket(currentUserId, backendUrl);
 
-    const heardNotifications = new Set();
     const handleCrmNotification = (payload) => {
       if (!payload?.notification) return;
       if (payload.userId && payload.userId !== currentUserId) return;
       const note = payload.notification;
       if (hideStreamLog(note)) return;
-      const noteId = String(note._id || "");
-      const fromMe = note.actorUserId && String(note.actorUserId) === String(currentUserId);
 
       setNotifications((prev) => {
         const exists = prev.some((item) => item._id === note._id);
@@ -231,10 +227,6 @@ const CrmNotificationBell = () => {
         return [note, ...prev].slice(0, 50);
       });
       setUnreadCount((prev) => prev + 1);
-      if (!fromMe && noteId && !heardNotifications.has(noteId)) {
-        heardNotifications.add(noteId);
-        playNotificationSound("notification");
-      }
     };
 
     socket.off('crmActivityNotification', handleCrmNotification);

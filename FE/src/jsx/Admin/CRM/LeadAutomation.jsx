@@ -2084,7 +2084,7 @@ const LeadAutomation = () => {
                               </Typography>
                             </Box>
                             <Typography variant="caption" color="text.secondary" sx={{ display: "block", pl: 3 }}>
-                              Pass the lead to the next agent in the selected order.
+                              Pass each lead to the next agent after the last one who received a lead, so a bulk is shared around the list.
                             </Typography>
                           </Box>
 
@@ -2115,7 +2115,7 @@ const LeadAutomation = () => {
                               </Typography>
                             </Box>
                             <Typography variant="caption" color="text.secondary" sx={{ display: "block", pl: 3 }}>
-                              Pass the lead to the selected agent with the fewest active leads.
+                              Pass the lead to the selected agent with the fewest New leads.
                             </Typography>
                           </Box>
                         </Box>
@@ -2212,7 +2212,7 @@ const LeadAutomation = () => {
                           </Box>
 
                           <Box sx={{ minWidth: 0, gridColumn: { sm: "1 / -1" } }}>
-                            <Tooltip title="Maximum total active leads an agent can hold via rotation (0 = Unlimited)">
+                            <Tooltip title="How many New leads an agent can hold from this rule. 0 uses each agent's own Maximum leads.">
                               <Typography
                                 variant="caption"
                                 sx={{
@@ -2237,7 +2237,7 @@ const LeadAutomation = () => {
                                 setRuleDraft((prev) => ({ ...prev, maxLeadsPerAgent: val }));
                               }}
                               inputProps={{ min: 0, max: 5000 }}
-                              helperText="0 = Unlimited (caps total active leads per agent during rotation)"
+                              helperText="0 = each agent's own Maximum leads. A number caps New leads from this rule."
                               sx={{ "& .MuiOutlinedInput-root": { borderRadius: "10px" } }}
                             />
                           </Box>
@@ -2891,7 +2891,7 @@ const LeadAutomation = () => {
                               value={draft.maxLeads}
                               onChange={(event) => updateAdminDraft(admin._id, { maxLeads: event.target.value })}
                               inputProps={{ min: 1, max: 500 }}
-                              helperText="When they have no New leads"
+                              helperText="Filled when they have no New leads, at most this many per 24 hours"
                             />
                             <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" }, gap: 1.5 }}>
                               <MultiSelect

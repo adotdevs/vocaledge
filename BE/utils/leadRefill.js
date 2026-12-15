@@ -186,6 +186,22 @@ const refillSizeFor = (owner) => {
     return Math.min(500, Math.max(1, Math.floor(requested)));
 };
 
+const REFILL_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+const recentAutoAssigned = async (userId) => {
+    const Activity = await getActivityModel();
+    const since = new Date(Date.now() - REFILL_WINDOW_MS);
+    const ids = mongoose.Types.ObjectId.isValid(userId)
+        ? [new mongoose.Types.ObjectId(userId), String(userId)]
+        : [userId];
+    return Activity.countDocuments({
+        type: "assignment_change",
+        createdAt: { $gte: since },
+        "metadata.reason": "Lead assigned by system automatically",
+        "metadata.assignedTo.userId": { $in: ids },
+    });
+};
+
 const readPool = async (Lead, pool, limit) => {
     const collection = Lead.collection;
     const available = await collection.countDocuments(pool);
@@ -266,8 +282,14 @@ const claimNewLeads = async (owner) => {
         try {
             if (await hasOwnNewLead(Lead, owner._id)) return emptyResult();
             const pool = await poolFilter(Lead, owner.leadAutomation || {});
-            const take = refillSizeFor(owner);
-            const { available, ids } = await readPool(Lead, pool, take);
+            const cap = refillSizeFor(owner);
+            const already = await recentAutoAssigned(owner._id);
+            const room = cap - already;
+            if (room <= 0) {
+                console.log(`Lead refill skipped: ${owner._id} already received ${already} automatic leads in the last 24 hours (maximum ${cap})`);
+                return emptyResult();
+            }
+            const { available, ids } = await readPool(Lead, pool, room);
             if (!available || !ids.length) {
                 console.log(`Lead refill skipped: no New leads in the super admin pool for ${owner._id}`);
                 await openShortageAlert(owner);

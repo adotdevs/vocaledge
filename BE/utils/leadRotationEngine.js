@@ -179,12 +179,21 @@ const processLeadsForRotation = async (
     const [users, activeCounts] = await Promise.all([
       validUserObjectIds.length
         ? User.find({ _id: { $in: validUserObjectIds } })
-            .select("_id firstName lastName email role avatar")
+            .select("_id firstName lastName email role avatar leadAutomation.maxLeads")
             .lean()
         : [],
       validUserObjectIds.length
         ? Lead.aggregate([
-            { $match: { isDeleted: false, agent: { $in: validUserObjectIds } } },
+            {
+              $match: {
+                isDeleted: false,
+                agent: { $in: validUserObjectIds },
+                $or: [
+                  { status: { $in: ["New", "new", "", null] } },
+                  { status: { $exists: false } },
+                ],
+              },
+            },
             { $group: { _id: "$agent", count: { $sum: 1 } } },
           ])
         : [],
@@ -257,11 +266,18 @@ const processLeadsForRotation = async (
 
       const hitMaxLimit = maxLimit > 0 && nextRotationCount > maxLimit;
       const hadEligibleBeforeCap = eligibleAgentIds.length > 0;
-      const maxLeadsPerAgent = Number(rule.maxLeadsPerAgent) || 0;
-      if (maxLeadsPerAgent > 0 && eligibleAgentIds.length > 0) {
-        eligibleAgentIds = eligibleAgentIds.filter(
-          (id) => (agentLeadCounts.get(id) ?? 0) < maxLeadsPerAgent
-        );
+      const ruleLeadCap = Number(rule.maxLeadsPerAgent) || 0;
+      const newLeadCapFor = (agentId) => {
+        if (ruleLeadCap > 0) return ruleLeadCap;
+        const personal = Number(userMap.get(agentId)?.leadAutomation?.maxLeads);
+        return Number.isFinite(personal) && personal > 0 ? personal : 0;
+      };
+      if (eligibleAgentIds.length > 0) {
+        eligibleAgentIds = eligibleAgentIds.filter((id) => {
+          const cap = newLeadCapFor(id);
+          if (cap <= 0) return true;
+          return (agentLeadCounts.get(id) ?? 0) < cap;
+        });
       }
       const blockedByAgentCap = !hitMaxLimit && hadEligibleBeforeCap && eligibleAgentIds.length === 0;
       if (blockedByAgentCap) {
@@ -273,7 +289,9 @@ const processLeadsForRotation = async (
           status: enteredStatus,
           agent: currentAgentUser || null,
           rotationCount: currentRotationCount,
-          reason: `All eligible agents have reached the max leads limit (${maxLeadsPerAgent})`,
+          reason: ruleLeadCap > 0
+            ? `All eligible agents already have ${ruleLeadCap} New leads`
+            : "All eligible agents are already at their maximum New leads",
         });
         continue;
       }
@@ -388,7 +406,7 @@ const processLeadsForRotation = async (
       let selectedAgentId = eligibleAgentIds[0];
 
       if (rule.rotationMode === "least_assigned") {
-        // Pick eligible agent with lowest active lead count (tie-breaker: rotation order)
+        // Pick eligible agent with the fewest New leads (tie-breaker: rotation order)
         let bestId = eligibleAgentIds[0];
         let bestCount = agentLeadCounts.get(bestId) ?? 0;
         for (let i = 1; i < eligibleAgentIds.length; i += 1) {
@@ -401,12 +419,17 @@ const processLeadsForRotation = async (
         }
         selectedAgentId = bestId;
       } else {
-        // Sequential (Next in List)
+        // Sequential (Next in List). Continue after the last agent who received a
+        // lead so a bulk walks the list. Fall back to the current owner only
+        // when this rule has not assigned anyone yet.
         const eligibleSet = new Set(eligibleAgentIds);
+        const pointer = rulePointers.get(ruleIdStr) || "";
         const anchorAgentId =
-          currentAgentId && orderedAgentIds.includes(currentAgentId)
-            ? currentAgentId
-            : rulePointers.get(ruleIdStr) || "";
+          pointer && orderedAgentIds.includes(pointer)
+            ? pointer
+            : currentAgentId && orderedAgentIds.includes(currentAgentId)
+              ? currentAgentId
+              : "";
 
         const anchorIndex = anchorAgentId ? orderedAgentIds.indexOf(anchorAgentId) : -1;
         const totalInOrder = orderedAgentIds.length;
@@ -431,7 +454,9 @@ const processLeadsForRotation = async (
       delta.lastAgentId = nextAgentObjectId;
       delta.rotated += 1;
       agentLeadCounts.set(selectedAgentId, (agentLeadCounts.get(selectedAgentId) || 0) + 1);
-      if (currentAgentId && agentLeadCounts.has(currentAgentId)) {
+      const currentStatus = String(lead.status ?? "").trim().toLowerCase();
+      const currentHeldNew = !currentStatus || currentStatus === "new";
+      if (currentHeldNew && currentAgentId && agentLeadCounts.has(currentAgentId)) {
         agentLeadCounts.set(currentAgentId, Math.max(0, (agentLeadCounts.get(currentAgentId) || 1) - 1));
       }
 
