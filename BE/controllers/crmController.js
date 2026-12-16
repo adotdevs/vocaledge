@@ -660,10 +660,10 @@ exports.createLead = catchAsyncErrors(async (req, res, next) => {
         const shouldAddPhonePlus =
             addPhonePlusPrefix === true || addPhonePlusPrefix === 'true';
 
-        if (!firstName || !lastName) {
+        if (!firstName) {
             return res.status(400).json({
                 success: false,
-                msg: 'First name and last name are required'
+                msg: 'First name is required'
             });
         }
 
@@ -1161,7 +1161,7 @@ exports.uploadCSV = catchAsyncErrors(async (req, res, next) => {
                         const mappedData = {};
                         Object.entries(fieldMapping || {}).forEach(([fieldKey, csvColumnName]) => {
                             if (!csvColumnName) return;
-                            const requiredName = fieldKey === 'firstName' || fieldKey === 'lastName';
+                            const requiredName = fieldKey === 'firstName';
                             if (!requiredName && selectedFields && selectedFields[fieldKey] === false) return;
                             const csvValue = rowByHeader[normalizeCsvHeader(csvColumnName)];
                                 if (csvValue !== undefined && csvValue !== null && csvValue !== '') {
@@ -1169,12 +1169,11 @@ exports.uploadCSV = catchAsyncErrors(async (req, res, next) => {
                             }
                         });
 
-                        // Email is optional - no generation needed
-                        // Check required fields - only firstName and lastName are required
-                        if (!mappedData.firstName || !mappedData.lastName) {
+                        // Email and last name are optional
+                        if (!mappedData.firstName) {
                             errors.push({
                                 row: rowCount,
-                                error: `Missing required fields - Found: firstName=${!!mappedData.firstName}, lastName=${!!mappedData.lastName}`,
+                                error: 'Missing required field: firstName',
                                 data: mappedData,
                                 rawData: data
                             });
@@ -1223,7 +1222,7 @@ exports.uploadCSV = catchAsyncErrors(async (req, res, next) => {
 
         if (results.length === 0) {
             const errorMessage = errors.length > 0 
-                ? `No valid data found in CSV file. Processed ${rowCount} rows but none had all required fields (firstName, lastName). CSV headers found: ${csvHeaders.join(', ')}. Field mapping expected: ${Object.values(fieldMapping).join(', ')}.`
+                ? `No valid data found in CSV file. Processed ${rowCount} rows but none had a first name. CSV headers found: ${csvHeaders.join(', ')}. Field mapping expected: ${Object.values(fieldMapping).join(', ')}.`
                 : `No valid data found in CSV file. No rows were processed. Please check CSV format and field mapping.`;
             
             console.error('❌ [CSV PARSE] No valid data found:', {

@@ -182,7 +182,7 @@ const statusCountBadgeSx = (chipColor, filled) => {
 // Field mapping configuration based on updated schema
 const AVAILABLE_FIELDS = [
     { key: 'firstName', label: 'First Name', required: true, description: 'Lead first name' },
-    { key: 'lastName', label: 'Last Name', required: true, description: 'Lead last name' },
+    { key: 'lastName', label: 'Last Name', required: false, description: 'Lead last name' },
     { key: 'email', label: 'Email', required: false, description: 'Email address' },
     { key: 'phone', label: 'Phone', required: false, description: 'Phone number' },
     { key: 'country', label: 'Country', required: false, description: 'Country name' },
@@ -331,6 +331,9 @@ const CreateLeadDialog = memo(({ open, onClose, onLeadCreated, agents, currentUs
             });
             fieldMappingRef.current = autoMapping;
             setFieldMapping(autoMapping);
+            if (autoMapping.lastName) {
+                setSelectedFields((prev) => ({ ...prev, lastName: true }));
+            }
         };
         reader.readAsText(file);
     };
@@ -364,7 +367,7 @@ const CreateLeadDialog = memo(({ open, onClose, onLeadCreated, agents, currentUs
 
     const validateFieldMapping = () => {
         const mapping = fieldMappingRef.current || {};
-        const missing = ['firstName', 'lastName'].filter((key) => !String(mapping[key] || '').trim());
+        const missing = ['firstName'].filter((key) => !String(mapping[key] || '').trim());
 
         if (missing.length) {
             const labels = missing.map((key) => leadFields.find((field) => field.key === key)?.label || key);
@@ -829,7 +832,6 @@ const CreateLeadDialog = memo(({ open, onClose, onLeadCreated, agents, currentUs
                                             label="Last Name"
                                             value={manualForm.lastName}
                                             onChange={(e) => handleManualFormChange('lastName', e.target.value)}
-                                            required
                                         />
                                     </Grid>
                                     <Grid item xs={12} sm={6}>
@@ -1086,7 +1088,7 @@ const CreateLeadDialog = memo(({ open, onClose, onLeadCreated, agents, currentUs
                                     variant="contained"
                                     onClick={handleNext}
                                     disabled={
-                                        tabValue === 0 && (!manualForm.firstName || !manualForm.lastName)
+                                        tabValue === 0 && !manualForm.firstName
                                     }
                                 >
                                     Next
