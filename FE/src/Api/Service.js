@@ -426,6 +426,7 @@ export const toggleLeadAutomationRuleApi = (id, active) => patchApi(`/crm/lead-a
 export const duplicateLeadAutomationRuleApi = (id) => postApi(`/crm/lead-automation/rules/${id}/duplicate`, {});
 export const deleteLeadAutomationRuleApi = (id) => deleteApi(`/crm/lead-automation/rules/${id}`);
 export const runLeadAutomationRuleNowApi = (id, limit = 500) => postApi(`/crm/lead-automation/rules/${id}/run`, { limit });
+export const runLeadPoolDistributionApi = () => postApi(`/crm/lead-automation/pool/run`, {});
 export const getLeadAutomationLogsApi = (params = {}) => getApi(`/crm/lead-automation/logs${toQuery(params)}`);
 export const clearLeadAutomationLogsApi = (ruleId = "") => deleteApi(`/crm/lead-automation/logs${ruleId ? `?ruleId=${encodeURIComponent(ruleId)}` : ""}`);
 export const getLeadShortageAlertsApi = () => getApi(`/crm/lead-shortage-alerts`);

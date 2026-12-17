@@ -5491,6 +5491,21 @@ exports.getLeadAutomation = async (req, res) => {
     }
 };
 
+exports.runLeadPoolDistribution = async (req, res) => {
+    try {
+        if (!superAdminOnly(req, res)) return;
+        const { distributePoolNow } = require("../utils/leadRefill");
+        const result = await distributePoolNow();
+        if (!result.ok) {
+            return res.status(409).json({ success: false, msg: result.msg || "Could not run the pool" });
+        }
+        res.json({ success: true, ...result });
+    } catch (err) {
+        console.error("Error running pool distribution:", err);
+        res.status(500).json({ success: false, msg: "Could not run the pool" });
+    }
+};
+
 exports.updateLeadAutomation = async (req, res) => {
     try {
         if (!superAdminOnly(req, res)) return;

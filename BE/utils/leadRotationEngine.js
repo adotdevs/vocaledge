@@ -422,26 +422,14 @@ const processLeadsForRotation = async (
         // Sequential (Next in List). Continue after the last agent who received a
         // lead so a bulk walks the list. Fall back to the current owner only
         // when this rule has not assigned anyone yet.
-        const eligibleSet = new Set(eligibleAgentIds);
         const pointer = rulePointers.get(ruleIdStr) || "";
-        const anchorAgentId =
+        const anchor =
           pointer && orderedAgentIds.includes(pointer)
             ? pointer
             : currentAgentId && orderedAgentIds.includes(currentAgentId)
               ? currentAgentId
               : "";
-
-        const anchorIndex = anchorAgentId ? orderedAgentIds.indexOf(anchorAgentId) : -1;
-        const totalInOrder = orderedAgentIds.length;
-
-        for (let offset = 1; offset <= totalInOrder; offset += 1) {
-          const idx = (anchorIndex + offset + totalInOrder) % totalInOrder;
-          const candidateId = orderedAgentIds[idx];
-          if (eligibleSet.has(candidateId)) {
-            selectedAgentId = candidateId;
-            break;
-          }
-        }
+        selectedAgentId = nextSequentialAgent(orderedAgentIds, eligibleAgentIds, anchor);
       }
 
       const nextAgentUser = userMap.get(selectedAgentId);
@@ -805,11 +793,26 @@ const runDueScheduledRotations = async () => {
   }
 };
 
+const nextSequentialAgent = (orderedAgentIds, eligibleAgentIds, pointer = "") => {
+  if (!Array.isArray(eligibleAgentIds) || !eligibleAgentIds.length) return "";
+  const eligibleSet = new Set(eligibleAgentIds);
+  const order = Array.isArray(orderedAgentIds) ? orderedAgentIds : [];
+  const anchor = pointer && order.includes(pointer) ? pointer : "";
+  const anchorIndex = anchor ? order.indexOf(anchor) : -1;
+  const total = order.length;
+  for (let offset = 1; offset <= total; offset += 1) {
+    const candidateId = order[(anchorIndex + offset + total) % total];
+    if (eligibleSet.has(candidateId)) return candidateId;
+  }
+  return eligibleAgentIds[0];
+};
+
 module.exports = {
   ensureStatusExists,
   ensureRotationStatuses,
   processLeadsForRotation,
   runRuleOnExistingLeads,
   runDueScheduledRotations,
+  nextSequentialAgent,
 };
 

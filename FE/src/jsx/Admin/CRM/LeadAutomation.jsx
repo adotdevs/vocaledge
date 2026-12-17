@@ -70,6 +70,7 @@ import {
   duplicateLeadAutomationRuleApi,
   deleteLeadAutomationRuleApi,
   runLeadAutomationRuleNowApi,
+  runLeadPoolDistributionApi,
   getLeadAutomationLogsApi,
   clearLeadAutomationLogsApi,
 } from "../../../Api/Service";
@@ -414,6 +415,7 @@ const LeadAutomation = () => {
   const [allow, setAllow] = useState(emptyAllow);
   const [savingAllow, setSavingAllow] = useState(false);
   const [savingGlobal, setSavingGlobal] = useState(false);
+  const [runningPool, setRunningPool] = useState(false);
   const [admins, setAdmins] = useState([]);
   const [drafts, setDrafts] = useState({});
   const [savingId, setSavingId] = useState("");
@@ -795,6 +797,25 @@ const LeadAutomation = () => {
     }
     setEnabled(response.enabled !== false);
     toast.success(next ? "Auto-refill pool is on" : "Auto-refill pool is off");
+  };
+
+  const runPoolNow = async () => {
+    setRunningPool(true);
+    try {
+      const response = await runLeadPoolDistributionApi();
+      if (!response?.success) {
+        toast.error(response?.msg || "Could not run the pool");
+        return;
+      }
+      const shared = (response.agents || []).filter((agent) => agent.assigned > 0);
+      const detail = shared.map((agent) => `${agent.name} ${agent.assigned}`).join(", ");
+      toast.success(detail ? `${response.msg} ${detail}` : (response.msg || "Pool run finished"));
+      await loadAutomationData(true);
+    } catch (error) {
+      toast.error(error?.msg || "Could not run the pool");
+    } finally {
+      setRunningPool(false);
+    }
   };
 
   const saveGlobalAllow = async () => {
@@ -2602,7 +2623,25 @@ const LeadAutomation = () => {
                       </Typography>
                     </Box>
                   </Box>
-                  <Toggle checked={enabled} disabled={savingGlobal} onChange={toggleGlobalPool} label="Auto-Refill" />
+                  <Box sx={{ display: "flex", alignItems: "center", gap: 1.25 }}>
+                    <Button
+                      variant="contained"
+                      disabled={!enabled || runningPool || savingGlobal}
+                      onClick={runPoolNow}
+                      startIcon={runningPool ? <CircularProgress size={16} color="inherit" /> : <PlayArrow />}
+                      sx={{
+                        bgcolor: "#6d28d9",
+                        borderRadius: "10px",
+                        textTransform: "none",
+                        fontWeight: 800,
+                        px: 2.25,
+                        "&:hover": { bgcolor: "#5b21b6" },
+                      }}
+                    >
+                      {runningPool ? "Running..." : "Run"}
+                    </Button>
+                    <Toggle checked={enabled} disabled={savingGlobal || runningPool} onChange={toggleGlobalPool} label="Auto-Refill" />
+                  </Box>
                 </CardContent>
               </Card>
 

@@ -180,6 +180,71 @@ const poolFilter = async (Lead, rules = {}) => {
     };
 };
 
+const ruleSetFor = (globalAllow = {}, rules = {}) => {
+    const narrow = (globalValues, ownValues) => {
+        const globalList = cleanRuleList(globalValues);
+        const ownList = cleanRuleList(ownValues);
+        if (globalList.length && ownList.length) return globalList.filter((value) => ownList.includes(value));
+        if (ownList.length) return ownList;
+        return globalList;
+    };
+    const blocked = (globalValues, ownValues) => {
+        const globalList = cleanRuleList(globalValues);
+        const ownList = cleanRuleList(ownValues);
+        return globalList.length > 0 && ownList.length > 0 && !globalList.some((value) => ownList.includes(value));
+    };
+    if ([
+        [globalAllow.fileNames, rules.listNames],
+        [globalAllow.countries, rules.countries],
+        [globalAllow.brands, rules.brands],
+        [globalAllow.sources, rules.sources],
+    ].some(([globalValues, ownValues]) => blocked(globalValues, ownValues))) {
+        return { blocked: true, lists: [], countries: [], brands: [], sources: [] };
+    }
+    return {
+        blocked: false,
+        lists: narrow(globalAllow.fileNames, rules.listNames),
+        countries: narrow(globalAllow.countries, rules.countries),
+        brands: narrow(globalAllow.brands, rules.brands),
+        sources: narrow(globalAllow.sources, rules.sources),
+    };
+};
+
+const listAllows = (list, value) => !list.length || list.includes(String(value || "").trim());
+
+const leadMatchesRuleSet = (lead, ruleSet) => {
+    if (!ruleSet || ruleSet.blocked) return false;
+    return listAllows(ruleSet.lists, lead.fileName)
+        && listAllows(ruleSet.countries, lead.country)
+        && listAllows(ruleSet.brands, lead.Brand)
+        && listAllows(ruleSet.sources, lead.source);
+};
+
+// Walk the pool oldest-first and give each matching lead to the next agent who still has room.
+const assignPoolRoundRobin = (leads, agents) => {
+    const receivers = agents.map((agent) => ({ ...agent, received: 0, ids: [] }));
+    let pointer = 0;
+    let assigned = 0;
+    const totalRoom = receivers.reduce((sum, agent) => sum + Math.max(0, agent.room || 0), 0);
+    for (const lead of leads) {
+        if (!totalRoom || assigned >= totalRoom) break;
+        if (receivers.every((agent) => agent.received >= agent.room)) break;
+        const start = pointer;
+        for (let step = 0; step < receivers.length; step += 1) {
+            const index = (start + step) % receivers.length;
+            const agent = receivers[index];
+            if (agent.received >= agent.room) continue;
+            if (!leadMatchesRuleSet(lead, agent.ruleSet)) continue;
+            agent.ids.push(lead._id);
+            agent.received += 1;
+            assigned += 1;
+            pointer = (index + 1) % receivers.length;
+            break;
+        }
+    }
+    return { receivers, assigned };
+};
+
 const refillSizeFor = (owner) => {
     const requested = Number(owner?.leadAutomation?.maxLeads);
     if (!Number.isFinite(requested) || requested <= 0) return REFILL_SIZE;
@@ -228,7 +293,7 @@ const presentLead = (lead, viewer, owner) => {
     return copy;
 };
 
-const recordAssignments = async (leads, owner) => {
+const recordAssignments = async (leads, owner, reason = "Lead assigned by system automatically") => {
     if (!leads.length) return;
     const Activity = await getActivityModel();
     const name = `${owner.firstName || ""} ${owner.lastName || ""}`.trim() || "Agent";
@@ -244,12 +309,12 @@ const recordAssignments = async (leads, owner) => {
             field: "agent",
             oldValue: "Unassigned",
             newValue: name,
-            description: "Lead assigned by system automatically",
+            description: reason,
         },
-        comment: "Lead assigned by system automatically",
+        comment: reason,
         metadata: {
             isAutomated: true,
-            reason: "Lead assigned by system automatically",
+            reason,
             assignedTo: {
                 userId: owner._id,
                 userName: name,
@@ -483,6 +548,148 @@ const listRequestCanRefill = (query, user) => {
     return searchKeys.every((key) => String(query[key] || "").trim() === "");
 };
 
+const MANUAL_POOL_REASON = "Lead assigned by a manual pool run";
+
+const distributePoolNow = async ({ onlyLeadIds = null, dryRun = false } = {}) => {
+    if (!(await autoAssignEnabled())) {
+        return { ok: false, msg: "Auto-refill is turned off" };
+    }
+    const lockedPool = await acquireLock("pool");
+    if (!lockedPool) {
+        return { ok: false, msg: "A refill is already running. Try again in a moment." };
+    }
+    try {
+        const Lead = await getLeadModel();
+        const settings = await UserRestriction.findOne().select("automationAllow").lean();
+        const allow = settings?.automationAllow || {};
+        const candidates = await User.find({
+            role: { $in: ["admin", "subadmin", "manager"] },
+            "leadAutomation.enabled": true,
+            $or: [
+                { "adminPermissions.accessCrm": true },
+                { "permissions.accessCrm": true },
+            ],
+        }).select("_id role permissions adminPermissions firstName lastName email leadAutomation").lean();
+
+        const agents = [];
+        for (const user of candidates) {
+            if (!userCanOpenCrm(user)) continue;
+            const cap = refillSizeFor(user);
+            const owned = await hasOwnNewLead(Lead, user._id);
+            const room = Math.max(0, cap - owned);
+            agents.push({
+                _id: user._id,
+                name: `${user.firstName || ""} ${user.lastName || ""}`.trim() || "Agent",
+                role: user.role,
+                cap,
+                owned,
+                room,
+                ruleSet: ruleSetFor(allow, user.leadAutomation || {}),
+                owner: user,
+            });
+        }
+        agents.sort((a, b) => a.name.localeCompare(b.name));
+        const openAgents = agents.filter((agent) => agent.room > 0 && !agent.ruleSet.blocked);
+        if (!openAgents.length) {
+            return {
+                ok: true,
+                assigned: 0,
+                poolLeft: 0,
+                msg: "Every allowed agent is already at their maximum New leads.",
+                agents: agents.map((agent) => ({
+                    name: agent.name,
+                    owned: agent.owned,
+                    cap: agent.cap,
+                    assigned: 0,
+                    room: agent.room,
+                })),
+            };
+        }
+
+        const pool = await poolFilter(Lead, {});
+        const idLimit = Array.isArray(onlyLeadIds) && onlyLeadIds.length
+            ? { _id: { $in: onlyLeadIds } }
+            : null;
+        const totalRoom = openAgents.reduce((sum, agent) => sum + agent.room, 0);
+        const scanLimit = Math.min(20000, Math.max(totalRoom * 20, totalRoom));
+        const leads = await Lead.collection.find(idLimit ? { $and: [pool, idLimit] } : pool)
+            .sort({ createdAt: 1 })
+            .project({ _id: 1, fileName: 1, country: 1, Brand: 1, source: 1 })
+            .limit(scanLimit)
+            .toArray();
+        const { receivers, assigned } = assignPoolRoundRobin(leads, openAgents);
+        const poolLeft = Math.max(0, leads.length - assigned);
+
+        if (!assigned || dryRun) {
+            return {
+                ok: true,
+                dryRun,
+                assigned,
+                scanned: leads.length,
+                poolLeft,
+                msg: assigned
+                    ? `Ready to assign ${assigned} lead${assigned === 1 ? "" : "s"} across ${receivers.filter((agent) => agent.received > 0).length} agents.`
+                    : "No unassigned New leads match the allowed agents.",
+                agents: agents.map((agent) => {
+                    const receiver = receivers.find((item) => String(item._id) === String(agent._id));
+                    return {
+                        name: agent.name,
+                        owned: agent.owned,
+                        cap: agent.cap,
+                        room: agent.room,
+                        assigned: receiver?.received || 0,
+                    };
+                }),
+            };
+        }
+
+        const now = new Date();
+        const given = [];
+        for (const receiver of receivers) {
+            if (!receiver.ids.length) continue;
+            const ownerObjectId = new mongoose.Types.ObjectId(receiver._id);
+            await Lead.updateMany(
+                { _id: { $in: receiver.ids }, isDeleted: false },
+                {
+                    $set: { agent: ownerObjectId, status: "New", updatedAt: now },
+                    $addToSet: { pastAgentIds: ownerObjectId },
+                }
+            );
+            const saved = await Lead.find({ _id: { $in: receiver.ids }, agent: ownerObjectId, isDeleted: false }).lean();
+            if (!saved.length) continue;
+            await resolveShortageAlert(receiver._id);
+            recordAssignments(saved, receiver.owner, MANUAL_POOL_REASON).catch((error) => {
+                console.error("Manual pool activity log failed:", error);
+            });
+            publishToUser(receiver._id, "leads.refilled", {
+                batchId: String(new mongoose.Types.ObjectId()),
+                leads: saved.map((lead) => presentLead(lead, receiver.owner, receiver.owner)),
+            });
+            given.push({ id: String(receiver._id), name: receiver.name, assigned: saved.length });
+        }
+        const totalGiven = given.reduce((sum, item) => sum + item.assigned, 0);
+        console.log(`Manual pool run: assigned ${totalGiven} New leads`);
+        return {
+            ok: true,
+            assigned: totalGiven,
+            scanned: leads.length,
+            poolLeft,
+            msg: totalGiven
+                ? `Assigned ${totalGiven} lead${totalGiven === 1 ? "" : "s"} across ${given.length} agents.`
+                : "No unassigned New leads were assigned.",
+            agents: agents.map((agent) => ({
+                name: agent.name,
+                owned: agent.owned,
+                cap: agent.cap,
+                room: agent.room,
+                assigned: given.find((item) => item.id === String(agent._id))?.assigned || 0,
+            })),
+        };
+    } finally {
+        await releaseLock("pool");
+    }
+};
+
 module.exports = {
     REFILL_SIZE,
     isNewStatus,
@@ -492,5 +699,9 @@ module.exports = {
     refillIfEmpty,
     refillOwners,
     refillAllEligibleAgents,
+    distributePoolNow,
+    assignPoolRoundRobin,
+    leadMatchesRuleSet,
+    ruleSetFor,
     listRequestCanRefill,
 };
